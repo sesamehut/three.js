@@ -1992,6 +1992,7 @@ class WebGLRenderer {
 			const { opaque: opaqueObjects, transmissive: transmissiveObjects, transparent: transparentObjects } = currentRenderList;
 
 			currentRenderState.setupLightsView( camera );
+			if ( scene.isScene === true ) _this.onLights?.( currentRenderState.state.lights.state, currentRenderState.state.lightProbeGridArray );
 
 			if ( _clippingEnabled === true ) clipping.setGlobalState( _this.clippingPlanes, camera );
 
@@ -2082,6 +2083,7 @@ class WebGLRenderer {
 			if ( camera.viewport !== undefined ) camera.viewport = undefined;
 
 			currentRenderState.setupLightsView( camera );
+			if ( scene.isScene === true ) _this.onLights?.( currentRenderState.state.lights.state, currentRenderState.state.lightProbeGridArray );
 
 			if ( _clippingEnabled === true ) clipping.setGlobalState( _this.clippingPlanes, camera );
 
@@ -2277,6 +2279,7 @@ class WebGLRenderer {
 				programs.set( programCacheKey, program );
 
 				materialProperties.uniforms = parameters.uniforms;
+				materialProperties.changes = undefined; // new uniforms hold nothing of the material yet
 
 			}
 
@@ -2780,15 +2783,24 @@ class WebGLRenderer {
 
 				}
 
-				// refresh uniforms common to several materials
+				// The material's owner may count its changes: its values are then read again after one only.
+				const changes = _this.onMaterial?.( material );
 
-				if ( fog && material.fog === true ) {
+				if ( changes === undefined || changes !== materialProperties.changes || needsProgramChange === true || needsProgramVariant === true ) {
 
-					materials.refreshFogUniforms( m_uniforms, fog );
+					materialProperties.changes = changes;
+
+					// refresh uniforms common to several materials
+
+					if ( fog && material.fog === true ) {
+
+						materials.refreshFogUniforms( m_uniforms, fog );
+
+					}
+
+					materials.refreshMaterialUniforms( m_uniforms, material, _pixelRatio, _height, currentRenderState.state.transmissionRenderTarget[ camera.id ] );
 
 				}
-
-				materials.refreshMaterialUniforms( m_uniforms, material, _pixelRatio, _height, currentRenderState.state.transmissionRenderTarget[ camera.id ] );
 
 				// light probe volume
 
@@ -2850,6 +2862,13 @@ class WebGLRenderer {
 				for ( let i = 0, l = groups.length; i < l; i ++ ) {
 
 					const group = groups[ i ];
+
+					if ( group.data !== undefined ) {
+
+						uniformsGroups.bindBlock( group, program );
+						continue;
+
+					}
 
 					uniformsGroups.update( group, program );
 					uniformsGroups.bind( group, program );

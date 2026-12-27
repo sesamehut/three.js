@@ -5,6 +5,37 @@ function WebGLUniformsGroups( gl, info, capabilities, state ) {
 	let buffers = {};
 	let updateList = {};
 
+	// A group with `data` is packed by its owner, who counts its changes (`version`): it is sent whole,
+	// after a change only, and has the same binding point in every program.
+	function bindBlock( block, program ) {
+
+		const { id, data } = block;
+		let buffer = buffers[ id ];
+
+		if ( buffer === undefined ) {
+
+			block.__size = data.byteLength;
+			buffer = createBuffer( block );
+			buffers[ id ] = buffer;
+
+			block.addEventListener( 'dispose', onUniformsGroupsDispose );
+
+		}
+
+		if ( updateList[ id ] !== block.version ) {
+
+			gl.bindBuffer( gl.UNIFORM_BUFFER, buffer );
+			gl.bufferSubData( gl.UNIFORM_BUFFER, 0, data );
+			gl.bindBuffer( gl.UNIFORM_BUFFER, null );
+
+			updateList[ id ] = block.version;
+
+		}
+
+		state.bindUniformBlock( block, program, buffer );
+
+	}
+
 	function bind( uniformsGroup, program ) {
 
 		const webglProgram = program.program;
@@ -435,6 +466,7 @@ function WebGLUniformsGroups( gl, info, capabilities, state ) {
 	return {
 
 		bind: bind,
+		bindBlock: bindBlock,
 		update: update,
 
 		dispose: dispose

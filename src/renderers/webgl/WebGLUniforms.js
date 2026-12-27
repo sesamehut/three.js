@@ -1150,8 +1150,12 @@ class WebGLUniforms {
 		this.map = {};
 
 		const n = gl.getProgramParameter( program, gl.ACTIVE_UNIFORMS );
+		// A block's members are set through its buffer: they have no location to look up.
+		const blocks = gl.getActiveUniforms( program, Array.from( { length: n }, ( _, i ) => i ), gl.UNIFORM_BLOCK_INDEX );
 
 		for ( let i = 0; i < n; ++ i ) {
+
+			if ( blocks[ i ] !== - 1 ) continue;
 
 			const info = gl.getActiveUniform( program, i ),
 				addr = gl.getUniformLocation( program, info.name );

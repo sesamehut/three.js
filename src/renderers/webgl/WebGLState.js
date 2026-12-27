@@ -1190,6 +1190,27 @@ function WebGLState( gl, extensions ) {
 
 	}
 
+	function bindUniformBlock( block, program, buffer ) {
+
+		const { bindingPoint } = block;
+		const bound = program.blocks ??= [];
+
+		if ( bound[ bindingPoint ] !== true ) {
+
+			gl.uniformBlockBinding( program.program, gl.getUniformBlockIndex( program.program, block.name ), bindingPoint );
+			bound[ bindingPoint ] = true;
+
+		}
+
+		if ( uboBindings[ bindingPoint ] !== buffer ) {
+
+			gl.bindBufferBase( gl.UNIFORM_BUFFER, bindingPoint, buffer );
+			uboBindings[ bindingPoint ] = buffer;
+
+		}
+
+	}
+
 	function uniformBlockBinding( uniformsGroup, program, buffer ) {
 
 		const mapping = uboProgramMap.get( program );
@@ -1354,6 +1375,7 @@ function WebGLState( gl, extensions ) {
 
 		updateUBOMapping: updateUBOMapping,
 		uniformBlockBinding: uniformBlockBinding,
+		bindUniformBlock: bindUniformBlock,
 
 		texStorage2D: texStorage2D,
 		texStorage3D: texStorage3D,
