@@ -140,9 +140,6 @@ class BufferGeometry extends EventDispatcher {
 		 */
 		this.morphAttributes = {};
 
-		// How often an attribute was given or taken.
-		this._layout = 0;
-
 		/**
 		 * Used to control the morph target behavior; when set to `true`, the morph
 		 * target data is treated as relative offsets, rather than as absolute
@@ -296,7 +293,6 @@ class BufferGeometry extends EventDispatcher {
 	setAttribute( name, attribute ) {
 
 		this.attributes[ name ] = attribute;
-		this._layout ++;
 
 		return this;
 
@@ -311,7 +307,6 @@ class BufferGeometry extends EventDispatcher {
 	deleteAttribute( name ) {
 
 		delete this.attributes[ name ];
-		this._layout ++;
 
 		return this;
 

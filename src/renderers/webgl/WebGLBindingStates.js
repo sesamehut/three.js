@@ -23,7 +23,7 @@ function WebGLBindingStates( gl, attributes ) {
 
 		}
 
-		updateBuffers = needsUpdate( object, geometry, program, index );
+		updateBuffers = needsUpdate( state, object, geometry, index );
 
 		if ( updateBuffers ) saveCache( object, geometry, program, index );
 
@@ -51,10 +51,10 @@ function WebGLBindingStates( gl, attributes ) {
 
 	}
 
-	// Takes up a state set up before for the very same buffers. Whether it still can.
-	function resume( state ) {
+	// Takes up a state set up before, if it is still for the buffers the geometry has now. Whether it is.
+	function resume( state, object, geometry, index ) {
 
-		if ( state.saved === null || forceUpdate ) return false;
+		if ( forceUpdate || needsUpdate( state, object, geometry, index ) ) return false;
 
 		if ( currentState !== state ) {
 
@@ -165,12 +165,12 @@ function WebGLBindingStates( gl, attributes ) {
 
 	}
 
-	function needsUpdate( object, geometry, program, index ) {
+	function needsUpdate( state, object, geometry, index ) {
 
 		// A state belongs to one program, so the names it was saved with are the program's.
-		const saved = currentState.saved;
+		const saved = state.saved;
 
-		if ( saved === null || currentState.index !== index ) return true;
+		if ( saved === null || state.index !== index ) return true;
 
 		const geometryAttributes = geometry.attributes;
 

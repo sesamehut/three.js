@@ -1194,7 +1194,12 @@ class WebGLRenderer {
 
 			releaseMaterialProgramReferences( material );
 
-			properties.get( material ).__version = - 1;
+			// The draws noted down with it learn that it is gone, and let go of its uniforms.
+			const materialProperties = properties.get( material );
+			materialProperties.__version = - 1;
+			materialProperties.uniforms = null;
+			if ( materialProperties.handedOver !== undefined ) for ( const { values } of materialProperties.handedOver ) values.length = 0;
+
 			properties.remove( material );
 
 		}
@@ -2643,23 +2648,30 @@ class WebGLRenderer {
 			if ( whole === false && keeper === null ) return;
 
 			const list = getUniformList( materialProperties );
-			if ( list.handovers === undefined ) list.handovers = findHandovers( program, materialProperties.uniforms, material );
+			if ( list.handovers === undefined ) {
+
+				list.handovers = findHandovers( program, materialProperties.uniforms, material );
+				if ( list.handovers !== null ) ( materialProperties.handedOver ??= [] ).push( list.handovers );
+
+			}
+
 			if ( list.handovers === null ) return;
 
+			// By their numbers: a note keeps neither a material nor a geometry the object no longer has.
 			const { index } = geometry;
 			const draw = {
-				context: _context, material, geometry, object: object.id,
+				context: _context, material: material.id, geometry: geometry.id, object: object.id,
 				surroundings: _currentSurroundings,
-				version: material.version, layout: geometry._layout,
-				instanceMatrix: object.instanceMatrix, instanceColor: object.instanceColor,
-				index, indexVersion: index === null ? 0 : index.version, attribute,
+				version: material.version, toneMapped: material.toneMapped,
+				tangents: geometry.attributes.tangent !== undefined,
+				indexVersion: index === null ? 0 : index.version, attribute,
 				materialProperties, program, binding,
 				envMap: materialProperties.envMap,
 				handovers: list.handovers, keeper, whole
 			};
 
 			// One for each material it wears, in each picture it is in.
-			const others = ( object._draws ?? [] ).filter( ( one ) => one.context === _context && ( one.material !== material || one.geometry !== geometry || one.surroundings !== draw.surroundings ) );
+			const others = ( object._draws ?? [] ).filter( ( one ) => one.context === _context && ( one.material !== draw.material || one.geometry !== draw.geometry || one.surroundings !== draw.surroundings ) );
 			object._draws = [ draw, ...others.slice( 0, 3 ) ];
 
 		}
@@ -2679,7 +2691,7 @@ class WebGLRenderer {
 			for ( let i = 0; i < draws.length; i ++ ) {
 
 				const one = draws[ i ];
-				if ( one.material === material && one.geometry === geometry && one.surroundings === _currentSurroundings && one.context === _context ) {
+				if ( one.material === material.id && one.geometry === geometry.id && one.surroundings === _currentSurroundings && one.context === _context ) {
 
 					draw = one;
 					break;
@@ -2690,20 +2702,25 @@ class WebGLRenderer {
 
 			if ( draw === null ) return null;
 
-			const { program, materialProperties, handovers, index } = draw;
+			const { program, materialProperties, handovers } = draw;
+			const { index, morphAttributes } = geometry;
 
 			// A material thrown away starts anew, and so does what it was drawn with.
 			if ( draw.version !== material.version || materialProperties.__version !== material.version || program.program === undefined ) return null;
 
-			if ( draw.layout !== geometry._layout || index !== geometry.index || ( index !== null && index.version !== draw.indexVersion ) ||
-				draw.instanceMatrix !== object.instanceMatrix || draw.instanceColor !== object.instanceColor || draw.object !== object.id ) return null;
+			if ( draw.object !== object.id || ( index !== null && index.version !== draw.indexVersion ) ) return null;
+
+			// What setProgram() would find to need another program, though the material is of the same version.
+			if ( draw.toneMapped !== material.toneMapped || material.envMap || object.morphTexture ||
+				draw.tangents !== ( geometry.attributes.tangent !== undefined ) ||
+				morphAttributes.position !== undefined || morphAttributes.normal !== undefined || morphAttributes.color !== undefined ) return null;
+
+			if ( bindingStates.resume( draw.binding, object, geometry, index ) === false ) return null;
 
 			const refresh = _currentMaterialId !== material.id || _currentCamera !== camera || state.usesProgram( program.program ) === false ||
 				( draw.whole && material.uniformsNeedUpdate === true );
 
 			if ( refresh && draw.keeper !== null ) draw.keeper.renew();
-
-			if ( bindingStates.resume( draw.binding ) === false ) return null;
 
 			state.useProgram( program.program );
 			_currentMaterialId = material.id;
