@@ -2304,7 +2304,7 @@ class WebGLRenderer {
 				programs.set( programCacheKey, program );
 
 				materialProperties.uniforms = parameters.uniforms;
-				materialProperties.changes = undefined; // new uniforms hold nothing of the material yet
+				materialProperties.vouched = false; // new uniforms hold nothing of the material yet
 
 			}
 
@@ -2834,6 +2834,8 @@ class WebGLRenderer {
 
 			}
 
+			if ( needsProgramChange === true || needsProgramVariant === true ) materialProperties.vouched = false;
+
 			if ( refreshMaterial ) {
 
 				p_uniforms.setValue( _gl, 'toneMappingExposure', _this.toneMappingExposure );
@@ -2853,12 +2855,12 @@ class WebGLRenderer {
 
 				}
 
-				// The material's owner may count its changes: its values are then read again after one only.
-				const changes = _this.onMaterial?.( material );
+				// Its owner may vouch for a material: its fields are then read once for each version.
+				const vouched = _this.onMaterial?.( material ) === true;
 
-				if ( changes === undefined || changes !== materialProperties.changes || needsProgramChange === true || needsProgramVariant === true ) {
+				if ( vouched === false || materialProperties.vouched !== true ) {
 
-					materialProperties.changes = changes;
+					materialProperties.vouched = vouched;
 
 					// refresh uniforms common to several materials
 
