@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<title>three.js uses, drawn by the release and by this branch</title>
+	</head>
+	<body>
+		<script type="module">
+
+			import * as UPSTREAM from '/upstream/build/three.module.js';
+			import * as OURS from '/ours/build/three.module.js';
+
+			const WIDTH = 640, HEIGHT = 400;
+
+			const sides = [ UPSTREAM, OURS ].map( ( THREE ) => {
+
+				const renderer = new THREE.WebGLRenderer( { preserveDrawingBuffer: true } );
+				renderer.setSize( WIDTH, HEIGHT, false );
+				return { THREE, renderer };
+
+			} );
+
+			// --- what the uses are made of
+
+			function sequence( seed ) {
+
+				return () => ( seed = ( seed * 16807 ) % 2147483647 ) / 2147483647;
+
+			}
+
+			function room( THREE ) {
+
+				const scene = new THREE.Scene();
+				scene.background = new THREE.Color( 0x223344 );
+				const light = new THREE.DirectionalLight( 0xffffff, 2 );
+				light.position.set( 3, 5, 4 );
+				scene.add( light, new THREE.AmbientLight( 0xffffff, 0.4 ) );
+				const camera = new THREE.PerspectiveCamera( 60, WIDTH / HEIGHT, 0.1, 200 );
+				return { scene, camera, light };
+
+			}
+
+			const own = ( THREE, random ) => new THREE.ShaderMaterial( {
+				uniforms: { tint: { value: new THREE.Color( random(), random(), random() ) } },
+				vertexShader: 'varying vec3 n; void main() { n = normal; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1. ); }',
+				fragmentShader: 'varying vec3 n; uniform vec3 tint; void main() { gl_FragColor = vec4( tint * ( .4 + .6 * abs( n.z ) ), 1. ); }'
+			} );
+
+			const builtIn = ( THREE, random ) => new THREE.MeshStandardMaterial( { color: new THREE.Color( random(), random(), random() ), roughness: random() } );
+
+			function field( THREE, count, material, geometryOf ) {
+
+				const made = room( THREE ), random = sequence( 7 ), meshes = [];
+				const materials = Array.from( { length: Math.min( count, 200 ) }, () => material( THREE, random ) );
+				const shared = new THREE.BoxGeometry( 1, 1, 1 );
+
+				for ( let i = 0; i < count; i ++ ) {
+
+					const mesh = new THREE.Mesh( geometryOf ? geometryOf( THREE ) : shared, materials[ i % materials.length ] );
+					mesh.position.set( random() * 40 - 20, random() * 24 - 12, - 10 - random() * 40 );
+					mesh.rotation.set( random() * 3, random() * 3, 0 );
+					made.scene.add( mesh );
+					meshes.push( mesh );
+
+				}
+
+				return { ...made, meshes, materials };
+
+			}
+
+			const turn = ( { camera }, i ) => {
+
+				camera.rotation.y = 0.2 * Math.sin( i * 0.05 );
+
+			};
+
+			const tumble = ( { meshes }, i ) => {
+
+				for ( const mesh of meshes ) mesh.rotation.x = i * 0.02;
+
+			};
+
+			// --- uses drawn over and over: the same picture, and no slower
+
+			const repeated = {
+
+				'still objects, built-in materials': ( T ) => ( { ...field( T, 1000, builtIn ), step: turn } ),
+				'still objects, shaders of one\'s own': ( T ) => ( { ...field( T, 1000, own ), step: turn } ),
+				'moving objects, built-in materials': ( T ) => ( { ...field( T, 1000, builtIn ), step: tumble } ),
+				'moving objects, shaders of one\'s own': ( T ) => ( { ...field( T, 1000, own ), step: tumble } ),
+
+				'colours that change': ( T ) => ( { ...field( T, 1000, builtIn ), step: ( { materials }, i ) => {
+
+					for ( const material of materials ) material.color.r = 0.5 + 0.5 * Math.sin( i * 0.1 );
+
+				} } ),
+
+				'vertices written anew': ( T ) => ( { ...field( T, 300, own, ( T ) => new T.BoxGeometry( 1, 1, 1, 4, 4, 4 ) ), step: ( { meshes }, i ) => {
+
+					for ( const { geometry } of meshes ) {
+
+						const { position } = geometry.attributes;
+						position.array[ 0 ] = 0.5 + 0.1 * Math.sin( i );
+						position.needsUpdate = true;
+
+					}
+
+				} } ),
+
+				'another geometry each frame': ( T ) => {
+
+					const shapes = [ new T.BoxGeometry(), new T.SphereGeometry( 0.6, 8, 6 ), new T.ConeGeometry( 0.6, 1, 8 ), new T.TorusGeometry( 0.5, 0.2, 6, 8 ), new T.CylinderGeometry( 0.4, 0.4, 1, 8 ), new T.OctahedronGeometry( 0.6 ) ];
+					return { ...field( T, 300, own ), step: ( { meshes }, i ) => meshes.forEach( ( mesh, at ) => ( mesh.geometry = shapes[ ( i + at ) % 6 ] ) ) };
+
+				},
+
+				'materials marked as new each frame': ( T ) => ( { ...field( T, 300, own ), step: ( { materials } ) => {
+
+					for ( const material of materials ) material.needsUpdate = true;
+
+				} } ),
+
+				'six materials on an object': ( T ) => {
+
+					const made = field( T, 250, own ), random = sequence( 5 );
+					const six = Array.from( { length: 6 }, () => own( T, random ) );
+					for ( const mesh of made.meshes ) mesh.material = six;
+					return { ...made, step: turn };
+
+				},
+
+				'skinned figures': ( T ) => {
+
+					const made = room( T ), random = sequence( 3 ), meshes = [];
+					const geometry = new T.CylinderGeometry( 0.4, 0.4, 3, 8, 8 );
+					const { position } = geometry.attributes, indices = [], weights = [];
+
+					for ( let i = 0; i < position.count; i ++ ) {
+
+						const y = position.getY( i ) + 1.5, bone = Math.floor( y );
+						indices.push( Math.min( 2, bone ), Math.min( 3, bone + 1 ), 0, 0 );
+						weights.push( 1 - y % 1, y % 1, 0, 0 );
+
+					}
+
+					geometry.setAttribute( 'skinIndex', new T.Uint16BufferAttribute( indices, 4 ) );
+					geometry.setAttribute( 'skinWeight', new T.Float32BufferAttribute( weights, 4 ) );
+
+					for ( let k = 0; k < 200; k ++ ) {
+
+						const bones = [ 0, 1, 2, 3 ].map( () => new T.Bone() );
+						bones[ 0 ].position.y = - 1.5;
+						for ( let b = 1; b < 4; b ++ ) bones[ b - 1 ].add( bones[ b ] ), bones[ b ].position.y = 1;
+						const mesh = new T.SkinnedMesh( geometry, builtIn( T, random ) );
+						mesh.add( bones[ 0 ] );
+						mesh.bind( new T.Skeleton( bones ) );
+						mesh.position.set( random() * 30 - 15, random() * 16 - 8, - 12 - random() * 25 );
+						mesh.frustumCulled = false;
+						made.scene.add( mesh );
+						meshes.push( mesh );
+
+					}
+
+					return { ...made, meshes, step: ( { meshes }, i ) => meshes.forEach( ( { skeleton }, at ) => ( skeleton.bones[ 1 ].rotation.z = 0.5 * Math.sin( i * 0.1 + at % 5 ) ) ) };
+
+				},
+
+				'see-through, both sides': ( T ) => ( { ...field( T, 300, ( T, random ) => new T.MeshStandardMaterial( { color: new T.Color( random(), random(), random() ), transparent: true, opacity: 0.5, side: T.DoubleSide } ) ), step: turn } ),
+
+				'a light with shadows': ( T ) => {
+
+					const made = field( T, 600, builtIn );
+					made.light.castShadow = true;
+					for ( const mesh of made.meshes ) mesh.castShadow = mesh.receiveShadow = true;
+					return { ...made, step: tumble };
+
+				},
+
+				'six cameras a frame': ( T ) => {
+
+					const cameras = [ 0, 1, 2, 3, 4, 5 ].map( ( i ) => {
+
+						const camera = new T.PerspectiveCamera( 60, WIDTH / HEIGHT, 0.1, 200 );
+						camera.rotation.y = i * 0.1 - 0.25;
+						return camera;
+
+					} );
+
+					return { ...field( T, 300, own ), cameras, step: () => {} };
+
+				}
+
+			};
+
+			// --- a change after a few frames: seen as the release sees it. `draw( n )` draws n frames.
+
+			const box = ( T ) => new T.BoxGeometry( 2, 2, 2 );
+
+			// The box's own corners, pulled to one side.
+			const pulled = ( T ) => {
+
+				const { position } = box( T ).attributes;
+				for ( let i = 0; i < position.count; i ++ ) if ( position.getY( i ) > 0 ) position.setX( i, position.getX( i ) + 1.5 );
+				return position;
+
+			};
+
+			const morphed = ( T, random ) => {
+
+				const material = own( T, random );
+				material.vertexShader = '#include <morphtarget_pars_vertex>\nvarying vec3 n; void main() { n = normal;\n#include <begin_vertex>\n#include <morphinstance_vertex>\n#include <morphtarget_vertex>\ngl_Position = projectionMatrix * modelViewMatrix * vec4( transformed, 1. ); }';
+				return material;
+
+			};
+
+
+			const changes = [
+
+				[ 'an attribute given by setAttribute()', own, ( T, { meshes } ) => meshes.forEach( ( { geometry } ) => geometry.setAttribute( 'position', pulled( T ) ) ) ],
+				[ 'an attribute put into geometry.attributes', own, ( T, { meshes } ) => meshes.forEach( ( { geometry } ) => ( geometry.attributes.position = pulled( T ) ) ) ],
+				[ 'the same under a built-in material', builtIn, ( T, { meshes } ) => meshes.forEach( ( { geometry } ) => ( geometry.attributes.position = pulled( T ) ) ) ],
+				[ 'an attribute taken away', own, ( T, { meshes } ) => meshes.forEach( ( { geometry } ) => geometry.deleteAttribute( 'normal' ) ) ],
+				[ 'another index', own, ( T, { meshes } ) => meshes.forEach( ( { geometry } ) => geometry.setIndex( [ ...geometry.index.array ].slice( 0, 18 ) ) ) ],
+				[ 'an index written anew', own, ( T, { meshes } ) => meshes.forEach( ( { geometry: { index } } ) => ( index.array.fill( 0, 12 ), index.needsUpdate = true ) ) ],
+				[ 'another draw range', own, ( T, { meshes } ) => meshes.forEach( ( { geometry } ) => geometry.setDrawRange( 0, 6 ) ) ],
+				[ 'a morph target given', morphed, ( T, { meshes } ) => meshes.forEach( ( mesh ) => {
+
+					mesh.geometry.morphAttributes.position = [ pulled( T ) ];
+					mesh.updateMorphTargets();
+					mesh.morphTargetInfluences[ 0 ] = 1;
+
+				} ) ],
+				[ 'a uniform written', own, ( T, { materials } ) => materials.forEach( ( { uniforms } ) => uniforms.tint.value.set( 0, 1, 0 ) ) ],
+				[ 'a uniform put in the place of another', own, ( T, { materials } ) => materials.forEach( ( { uniforms } ) => ( uniforms.tint = { value: new T.Color( 1, 0, 0 ) } ) ) ],
+				[ 'the side of a material', own, ( T, { materials } ) => materials.forEach( ( material ) => ( material.side = T.BackSide ) ) ],
+				[ 'a material made a wireframe', own, ( T, { materials } ) => materials.forEach( ( material ) => ( material.wireframe = true ) ) ],
+				[ 'the numbers of a built-in material', builtIn, ( T, { materials } ) => materials.forEach( ( material ) => ( material.color.set( 0xff8800 ), material.roughness = 0.1, material.metalness = 0.9 ) ) ],
+				[ 'another material', own, ( T, { meshes } ) => meshes.forEach( ( mesh ) => ( mesh.material = new T.MeshNormalMaterial() ) ) ],
+				[ 'a mesh turned inside out', own, ( T, { meshes } ) => meshes.forEach( ( mesh ) => mesh.scale.set( - 2, 1, 1 ) ) ],
+				[ 'a light added', builtIn, ( T, { scene } ) => {
+
+					const light = new T.PointLight( 0xff0000, 900 );
+					light.position.z = - 15;
+					scene.add( light );
+
+				} ],
+				[ 'fog', builtIn, ( T, { scene } ) => ( scene.fog = new T.Fog( 0x99bbff, 5, 40 ) ) ],
+				[ 'tone mapping', builtIn, ( T, _, renderer ) => ( renderer.toneMapping = T.ACESFilmicToneMapping ) ],
+				[ 'tone mapping, turned off for a material', ( T, random ) => {
+
+					const material = own( T, random );
+					material.fragmentShader = material.fragmentShader.replace( /\}$/, '\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' );
+					return material;
+
+				}, ( T, { materials }, renderer, draw ) => {
+
+					renderer.toneMapping = T.ACESFilmicToneMapping;
+					draw( 3 );
+					for ( const material of materials ) material.toneMapped = false;
+
+				} ],
+				[ 'a clipping plane', builtIn, ( T, _, renderer ) => ( renderer.clippingPlanes = [ new T.Plane( new T.Vector3( 1, 0, 0 ), 0 ) ] ) ],
+				[ 'materials and geometries disposed of and used on', own, ( T, { meshes, materials } ) => ( materials.forEach( ( material ) => material.dispose() ), meshes.forEach( ( { geometry } ) => geometry.dispose() ) ) ]
+
+			];
+
+			// --- a scene drawn once more for what is in it
+
+			function card( T, material ) {
+
+				const { scene, camera } = room( T );
+				const mesh = new T.Mesh( new T.PlaneGeometry( 3, 3 ), material );
+				mesh.position.z = - 5;
+				scene.add( mesh );
+				return { scene, camera };
+
+			}
+
+			const flat = 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1. ); }';
+
+			function groups( T, count ) {
+
+				const all = Array.from( { length: count }, ( _, i ) => {
+
+					const group = new T.UniformsGroup();
+					group.setName( 'Group' + i );
+					group.add( new T.Uniform( new T.Vector4( ( i + 1 ) * 0.15, ( i % 2 ) * 0.2, ( count - i ) * 0.1, 1 ) ) );
+					return group;
+
+				} );
+
+				return card( T, new T.ShaderMaterial( { uniformsGroups: all, vertexShader: flat, fragmentShader:
+					all.map( ( _, i ) => `layout( std140 ) uniform Group${ i } { vec4 g${ i }; };` ).join( '\n' ) +
+					`\nvoid main() { gl_FragColor = vec4( ${ all.map( ( _, i ) => `g${ i }.rgb` ).join( ' + ' ) }, 1. ); }` } ) );
+
+			}
+
+			const orange = 'void main() { gl_FragColor = vec4( 1., .5, 0., 1. ); }';
+
+			const scenes = {
+
+				...Object.fromEntries( [ 1, 2, 3, 5, 8 ].map( ( n ) => [ `uniforms groups in a shader: ${ n }`, ( T ) => groups( T, n ) ] ) ),
+
+				'names of the camera\'s used again in a shader': ( T ) => card( T, new T.ShaderMaterial( { fragmentShader: orange, vertexShader:
+					'struct Camera { vec3 at; }; vec3 away( vec3 cameraPosition, mat4 viewMatrix ) { Camera one; one.at = cameraPosition * viewMatrix[ 0 ][ 0 ]; return one.at; }' +
+					'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4( position + away( vec3( .4 ), mat4( 1. ) ), 1. ); }' } ) ),
+
+				'the projection read by a fragment shader': ( T ) => card( T, new T.ShaderMaterial( { vertexShader: flat, fragmentShader:
+					'uniform mat4 projectionMatrix; void main() { gl_FragColor = vec4( projectionMatrix[ 0 ][ 0 ] * .4, projectionMatrix[ 1 ][ 1 ] * .3, .2, 1. ); }' } ) ),
+
+				'glass that shows what is behind it': ( T ) => {
+
+					const made = field( T, 60, builtIn );
+					const glass = new T.Mesh( new T.SphereGeometry( 3, 24, 16 ), new T.MeshPhysicalMaterial( { transmission: 1, thickness: 2, roughness: 0.1 } ) );
+					glass.position.z = - 8;
+					made.scene.add( glass );
+					return made;
+
+				},
+
+				'a shader that reads all the camera gives': ( T ) => card( T, new T.ShaderMaterial( {
+					vertexShader: 'varying vec3 w; void main() { w = ( modelMatrix * vec4( position, 1. ) ).xyz; gl_Position = projectionMatrix * viewMatrix * vec4( w, 1. ); }',
+					fragmentShader: 'varying vec3 w; void main() { gl_FragColor = vec4( normalize( w - cameraPosition ) * .5 + .5, isOrthographic ? 0. : 1. ) + viewMatrix[ 1 ] * .1; }' } ) )
+
+			};
+
+			// --- what an object still holds of what it was drawn with before
+
+			async function release( { THREE, renderer } ) {
+
+				const { scene, camera, meshes: [ mesh ] } = field( THREE, 1, own, box );
+				mesh.frustumCulled = false;
+				const gone = [];
+
+				for ( let i = 0; i < 6; i ++ ) {
+
+					const material = own( THREE, sequence( i + 1 ) ), geometry = box( THREE );
+					material.uniforms.map = { value: new THREE.DataTexture( new Uint8Array( 4 ), 1, 1 ) };
+					Object.assign( mesh, { material, geometry } );
+					renderer.render( scene, camera );
+					renderer.render( scene, camera );
+
+					if ( i < 5 ) gone.push( new WeakRef( geometry.attributes.position ), new WeakRef( material.uniforms.map.value ) );
+					mesh.userData.after = () => ( material.dispose(), geometry.dispose() );
+					if ( i < 5 ) mesh.userData.after();
+
+				}
+
+				for ( let i = 0; i < 4; i ++ ) {
+
+					await new Promise( ( resolve ) => setTimeout( resolve, 30 ) );
+					globalThis.gc();
+
+				}
+
+				return gone.filter( ( one ) => one.deref() !== undefined ).length;
+
+			}
+
+			// --- comparing
+
+			function read( renderer ) {
+
+				const gl = renderer.getContext(), pixels = new Uint8Array( WIDTH * HEIGHT * 4 );
+				gl.readPixels( 0, 0, WIDTH, HEIGHT, gl.RGBA, gl.UNSIGNED_BYTE, pixels );
+				return pixels;
+
+			}
+
+			// Pixels apart, or a word on what makes the comparison worth nothing.
+			function apart() {
+
+				const [ a, b ] = sides.map( ( { renderer } ) => read( renderer ) );
+				if ( a.every( ( value, i ) => value === a[ i % 4 ] ) ) return 'nothing drawn';
+				let count = 0;
+				for ( let i = 0; i < a.length; i += 4 ) if ( a[ i ] !== b[ i ] || a[ i + 1 ] !== b[ i + 1 ] || a[ i + 2 ] !== b[ i + 2 ] ) count ++;
+				return count;
+
+			}
+
+			const median = ( all ) => all.sort( ( a, b ) => a - b )[ all.length >> 1 ];
+			const pause = () => new Promise( ( resolve ) => setTimeout( resolve ) );
+
+			function reset( renderer, T ) {
+
+				renderer.toneMapping = T.NoToneMapping;
+				renderer.clippingPlanes = [];
+
+			}
+
+			window.compare = async function () {
+
+				const pictures = {}, speed = {};
+
+				for ( const [ name, material, change ] of changes ) {
+
+					let before;
+
+					const made = sides.map( ( { THREE, renderer } ) => {
+
+						const it = field( THREE, 40, material, box );
+						const draw = ( n ) => {
+
+							for ( let i = 0; i < n; i ++ ) renderer.render( it.scene, it.camera );
+							if ( renderer === sides[ 0 ].renderer ) before = read( renderer );
+
+						};
+
+						draw( 5 );
+						change( THREE, it, renderer, draw );
+						for ( let i = 0; i < 2; i ++ ) renderer.render( it.scene, it.camera );
+						return it;
+
+					} );
+
+					// a change that shows nothing proves nothing
+					const after = read( sides[ 0 ].renderer );
+					const shows = name.includes( 'disposed' ) || after.some( ( value, i ) => value !== before[ i ] );
+					pictures[ name ] = shows ? apart() : 'no change to be seen';
+					sides.forEach( ( { THREE, renderer } ) => reset( renderer, THREE ) );
+					made.length = 0;
+
+				}
+
+				for ( const [ name, make ] of Object.entries( scenes ) ) {
+
+					for ( const { THREE, renderer } of sides ) {
+
+						const { scene, camera } = make( THREE );
+						for ( let i = 0; i < 3; i ++ ) renderer.render( scene, camera );
+
+					}
+
+					pictures[ name ] = apart();
+
+				}
+
+				for ( const [ name, make ] of Object.entries( repeated ) ) {
+
+					const both = sides.map( ( { THREE, renderer } ) => ( { renderer, it: make( THREE ), took: [] } ) );
+					for ( const { renderer } of both ) renderer.shadowMap.enabled = name.includes( 'shadows' );
+					let at = 0;
+
+					const frames = ( { renderer, it, took }, count ) => {
+
+						const from = performance.now();
+
+						for ( let i = 0; i < count; i ++ ) {
+
+							it.step( it, at + i );
+							for ( const camera of it.cameras ?? [ it.camera ] ) renderer.render( it.scene, camera );
+
+						}
+
+						took.push( ( performance.now() - from ) / count );
+						read( renderer ); // the card is done before the other begins
+
+					};
+
+					for ( let round = 0; round < 28; round ++, at += 8 ) {
+
+						for ( const one of round % 2 ? both : [ ...both ].reverse() ) frames( one, 8 );
+						await pause();
+
+					}
+
+					pictures[ name ] = apart();
+					const [ upstream, ours ] = both.map( ( { took } ) => median( took.slice( 4 ) ) );
+					speed[ name ] = { upstream: + upstream.toFixed( 3 ), ours: + ours.toFixed( 3 ), percent: Math.round( 100 * ( ours / upstream - 1 ) ) };
+					for ( const { it } of both ) for ( const { geometry } of it.meshes ) geometry.dispose();
+
+				}
+
+				const held = [ await release( sides[ 0 ] ), await release( sides[ 1 ] ) ];
+				return { pictures, speed, held: { upstream: held[ 0 ], ours: held[ 1 ] } };
+
+			};
+
+		</script>
+	</body>
+</html>
