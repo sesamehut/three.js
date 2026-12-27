@@ -316,6 +316,7 @@ class WebGLRenderer {
 		let _currentActiveMipmapLevel = 0;
 		let _currentRenderTarget = null;
 		let _currentMaterialId = - 1;
+		let _drawingSides = false;
 
 		let _currentCamera = null;
 
@@ -1368,11 +1369,9 @@ class WebGLRenderer {
 			if ( material.transparent === true && material.side === DoubleSide && material.forceSinglePass === false ) {
 
 				material.side = BackSide;
-				material.needsUpdate = true;
 				getProgram( material, scene, object );
 
 				material.side = FrontSide;
-				material.needsUpdate = true;
 				getProgram( material, scene, object );
 
 				material.side = DoubleSide;
@@ -2177,15 +2176,18 @@ class WebGLRenderer {
 
 			if ( material.transparent === true && material.side === DoubleSide && material.forceSinglePass === false ) {
 
+				// each side has its program (getProgramVariant), so the material is no new version of itself
+				_drawingSides = true;
+
 				material.side = BackSide;
-				material.needsUpdate = true;
 				_this.renderBufferDirect( camera, scene, geometry, material, object, group );
 
 				material.side = FrontSide;
-				material.needsUpdate = true;
 				_this.renderBufferDirect( camera, scene, geometry, material, object, group );
 
 				material.side = DoubleSide;
+
+				_drawingSides = false;
 
 			} else {
 
@@ -2335,7 +2337,7 @@ class WebGLRenderer {
 
 			const materialProperties = properties.get( material );
 
-			const programVariantKey = materialProperties.currentProgram.id + ',' + colorSpace + ',' + toneMapping;
+			const programVariantKey = materialProperties.currentProgram.id + ',' + colorSpace + ',' + toneMapping + ',' + material.side;
 
 			let program = materialProperties.programVariants.get( programVariantKey );
 
@@ -2351,6 +2353,7 @@ class WebGLRenderer {
 				materialProperties.uniformsList = null;
 				materialProperties.outputColorSpace = colorSpace;
 				materialProperties.toneMapping = toneMapping;
+				materialProperties.side = material.side;
 
 			}
 
@@ -2391,6 +2394,7 @@ class WebGLRenderer {
 			materialProperties.vertexAlphas = parameters.vertexAlphas;
 			materialProperties.vertexTangents = parameters.vertexTangents;
 			materialProperties.toneMapping = parameters.toneMapping;
+			materialProperties.side = material.side;
 
 		}
 
@@ -2547,7 +2551,7 @@ class WebGLRenderer {
 
 					needsProgramChange = true;
 
-				} else if ( materialProperties.outputColorSpace !== colorSpace || materialProperties.toneMapping !== toneMapping ) {
+				} else if ( materialProperties.outputColorSpace !== colorSpace || materialProperties.toneMapping !== toneMapping || ( _drawingSides === true && materialProperties.side !== material.side ) ) {
 
 					needsProgramVariant = true;
 
