@@ -194,12 +194,14 @@ class DRACOLoader extends Loader {
 
 	//
 
-	decodeDracoFile( buffer, callback, attributeIDs, attributeTypes, vertexColorSpace = LinearSRGBColorSpace, onError = () => {} ) {
+	decodeDracoFile( buffer, callback, attributeIDs, attributeTypes, vertexColorSpace = LinearSRGBColorSpace, onError = () => {}, useUint16Indices = false ) {
 
 		const taskConfig = {
 			attributeIDs: attributeIDs || this.defaultAttributeIDs,
 			attributeTypes: attributeTypes || this.defaultAttributeTypes,
 			useUniqueIDs: !! attributeIDs,
+			useUint16Indices,
+			tightShortVectors: this.tightShortVectors === true,
 			vertexColorSpace: vertexColorSpace,
 		};
 
@@ -677,7 +679,14 @@ function DRACOWorker() {
 
 			}
 
-			const attributeResult = decodeAttribute( draco, decoder, dracoGeometry, attributeName, attributeType, attribute );
+			const attributeResult = decodeAttribute( draco, decoder, dracoGeometry, attributeName, attributeType, attribute, taskConfig.tightShortVectors );
+
+			if ( ! attributeResult ) {
+
+				draco.destroy( dracoGeometry );
+				throw new Error( 'THREE.DRACOLoader: Failed to read attribute ' + attributeName );
+
+			}
 
 			if ( attributeName === 'color' ) {
 
@@ -692,32 +701,41 @@ function DRACOWorker() {
 		// Add index.
 		if ( geometryType === draco.TRIANGULAR_MESH ) {
 
-			geometry.index = decodeIndex( draco, decoder, dracoGeometry );
+			geometry.index = decodeIndex( draco, decoder, dracoGeometry, taskConfig.useUint16Indices );
 
 		}
 
 		draco.destroy( dracoGeometry );
 
+		if ( geometryType === draco.TRIANGULAR_MESH && ! geometry.index ) throw new Error( 'THREE.DRACOLoader: Failed to read indices.' );
+
 		return geometry;
 
 	}
 
-	function decodeIndex( draco, decoder, dracoGeometry ) {
+	function decodeIndex( draco, decoder, dracoGeometry, useUint16Indices ) {
 
 		const numFaces = dracoGeometry.num_faces();
 		const numIndices = numFaces * 3;
-		const byteLength = numIndices * 4;
+		// WebGL reserves 0xffff for primitive restart. Do not trust the accessor alone.
+		const short = useUint16Indices && dracoGeometry.num_points() <= 65535 && !! decoder.GetTrianglesUInt16Array;
+		const Index = short ? Uint16Array : Uint32Array;
+		const byteLength = numIndices * Index.BYTES_PER_ELEMENT;
 
 		const ptr = draco._malloc( byteLength );
-		decoder.GetTrianglesUInt32Array( dracoGeometry, byteLength, ptr );
-		const index = new Uint32Array( draco.HEAPF32.buffer, ptr, numIndices ).slice();
+		const ok = short
+			? decoder.GetTrianglesUInt16Array( dracoGeometry, byteLength, ptr )
+			: decoder.GetTrianglesUInt32Array( dracoGeometry, byteLength, ptr );
+		const index = ok && new Index( draco.HEAPF32.buffer, ptr, numIndices ).slice();
 		draco._free( ptr );
+
+		if ( ! ok ) return short ? decodeIndex( draco, decoder, dracoGeometry, false ) : null;
 
 		return { array: index, itemSize: 1 };
 
 	}
 
-	function decodeAttribute( draco, decoder, dracoGeometry, attributeName, TypedArray, attribute ) {
+	function decodeAttribute( draco, decoder, dracoGeometry, attributeName, TypedArray, attribute, tightShortVectors ) {
 
 		const count = dracoGeometry.num_points();
 		const itemSize = attribute.num_components();
@@ -725,7 +743,8 @@ function DRACOWorker() {
 
 		// Reference: https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#data-alignment
 		const srcByteStride = itemSize * TypedArray.BYTES_PER_ELEMENT;
-		const dstByteStride = Math.ceil( srcByteStride / 4 ) * 4;
+		// WebGL can bind three shorts directly. Other consumers retain four-byte alignment.
+		const dstByteStride = tightShortVectors && srcByteStride === 6 ? 6 : Math.ceil( srcByteStride / 4 ) * 4;
 
 		const dstStride = dstByteStride / TypedArray.BYTES_PER_ELEMENT;
 
@@ -733,7 +752,12 @@ function DRACOWorker() {
 		const dstByteLength = count * dstByteStride;
 
 		const ptr = draco._malloc( srcByteLength );
-		decoder.GetAttributeDataArrayForAllPoints( dracoGeometry, attribute, dracoDataType, srcByteLength, ptr );
+		if ( ! decoder.GetAttributeDataArrayForAllPoints( dracoGeometry, attribute, dracoDataType, srcByteLength, ptr ) ) {
+
+			draco._free( ptr );
+			return null;
+
+		}
 
 		const srcArray = new TypedArray( draco.HEAPF32.buffer, ptr, srcByteLength / TypedArray.BYTES_PER_ELEMENT );
 		let dstArray;

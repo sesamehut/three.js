@@ -2018,6 +2018,7 @@ class GLTFDracoMeshCompressionExtension {
 		const dracoLoader = this.dracoLoader;
 		const bufferViewIndex = primitive.extensions[ this.name ].bufferView;
 		const gltfAttributeMap = primitive.extensions[ this.name ].attributes;
+		const useUint16Indices = json.accessors[ primitive.indices ]?.componentType === WEBGL_CONSTANTS.UNSIGNED_SHORT;
 		const threeAttributeMap = {};
 		const attributeNormalizedMap = {};
 		const attributeTypeMap = {};
@@ -2063,7 +2064,7 @@ class GLTFDracoMeshCompressionExtension {
 
 					resolve( geometry );
 
-				}, threeAttributeMap, attributeTypeMap, LinearSRGBColorSpace, reject );
+				}, threeAttributeMap, attributeTypeMap, LinearSRGBColorSpace, reject, useUint16Indices );
 
 			} );
 
