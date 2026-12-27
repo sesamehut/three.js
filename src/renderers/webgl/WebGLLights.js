@@ -148,7 +148,24 @@ function ShadowUniformsCache() {
 
 
 
-let nextVersion = 0;
+// Setups of the same lights in number and kind make the same programs: they are one version, whichever scene has them.
+const _lightsVersions = new Map();
+
+function lightsVersion( hash ) {
+
+	const key = Object.values( hash ).join();
+	let version = _lightsVersions.get( key );
+
+	if ( version === undefined ) {
+
+		version = _lightsVersions.size;
+		_lightsVersions.set( key, version );
+
+	}
+
+	return version;
+
+}
 
 function shadowCastingAndTexturingLightsFirst( lightA, lightB ) {
 
@@ -542,7 +559,7 @@ function WebGLLights( extensions ) {
 
 			hash.numLightProbes = numLightProbes;
 
-			state.version = nextVersion ++;
+			state.version = lightsVersion( hash );
 
 		}
 

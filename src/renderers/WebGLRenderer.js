@@ -2325,30 +2325,7 @@ class WebGLRenderer {
 
 			if ( materialProperties.needsLights ) {
 
-				// wire up the material to this renderer's lighting state
-
-				uniforms.ambientLightColor.value = lights.state.ambient;
-				uniforms.lightProbe.value = lights.state.probe;
-				uniforms.sunLights.value = lights.state.sun;
-				uniforms.sunLightShadows.value = lights.state.sunShadow;
-				uniforms.directionalLights.value = lights.state.directional;
-				uniforms.directionalLightShadows.value = lights.state.directionalShadow;
-				uniforms.spotLights.value = lights.state.spot;
-				uniforms.spotLightShadows.value = lights.state.spotShadow;
-				uniforms.rectAreaLights.value = lights.state.rectArea;
-				uniforms.ltc_1.value = lights.state.rectAreaLTC1;
-				uniforms.ltc_2.value = lights.state.rectAreaLTC2;
-				uniforms.pointLights.value = lights.state.point;
-				uniforms.pointLightShadows.value = lights.state.pointShadow;
-				uniforms.hemisphereLights.value = lights.state.hemi;
-
-				uniforms.sunShadowMatrix.value = lights.state.sunShadowMatrix;
-				uniforms.sunShadowCascade.value = lights.state.sunShadowCascade;
-				uniforms.directionalShadowMatrix.value = lights.state.directionalShadowMatrix;
-				uniforms.spotLightMatrix.value = lights.state.spotLightMatrix;
-				uniforms.spotLightMap.value = lights.state.spotLightMap;
-				uniforms.pointShadowMatrix.value = lights.state.pointShadowMatrix;
-				// TODO (abelnation): add area lights shadow info to uniforms
+				useLights( materialProperties, lights.state );
 
 			}
 
@@ -2358,6 +2335,38 @@ class WebGLRenderer {
 			materialProperties.uniformsList = null;
 
 			return program;
+
+		}
+
+		function useLights( materialProperties, state ) {
+
+			const uniforms = materialProperties.uniforms;
+			materialProperties.lightsState = state;
+
+			// wire up the material to this renderer's lighting state
+
+			uniforms.ambientLightColor.value = state.ambient;
+			uniforms.lightProbe.value = state.probe;
+			uniforms.sunLights.value = state.sun;
+			uniforms.sunLightShadows.value = state.sunShadow;
+			uniforms.directionalLights.value = state.directional;
+			uniforms.directionalLightShadows.value = state.directionalShadow;
+			uniforms.spotLights.value = state.spot;
+			uniforms.spotLightShadows.value = state.spotShadow;
+			uniforms.rectAreaLights.value = state.rectArea;
+			uniforms.ltc_1.value = state.rectAreaLTC1;
+			uniforms.ltc_2.value = state.rectAreaLTC2;
+			uniforms.pointLights.value = state.point;
+			uniforms.pointLightShadows.value = state.pointShadow;
+			uniforms.hemisphereLights.value = state.hemi;
+
+			uniforms.sunShadowMatrix.value = state.sunShadowMatrix;
+			uniforms.sunShadowCascade.value = state.sunShadowCascade;
+			uniforms.directionalShadowMatrix.value = state.directionalShadowMatrix;
+			uniforms.spotLightMatrix.value = state.spotLightMatrix;
+			uniforms.spotLightMap.value = state.spotLightMap;
+			uniforms.pointShadowMatrix.value = state.pointShadowMatrix;
+			// TODO (abelnation): add area lights shadow info to uniforms
 
 		}
 
@@ -2728,6 +2737,9 @@ class WebGLRenderer {
 
 			// Pre-allocate texture units for shadow samplers before setting data textures
 			if ( materialProperties.needsLights ) {
+
+				// Two scenes with the same kinds of light share the program, each with its own lights.
+				if ( materialProperties.lightsState !== lights.state ) useLights( materialProperties, lights.state );
 
 				// Set shadow map uniforms first to ensure they get the first texture units
 				if ( lights.state.sunShadowMap.length > 0 ) {
