@@ -9,6 +9,12 @@ function WebGLUniformsGroups( gl, info, capabilities, state ) {
 	// after a change only, and has the same binding point in every program.
 	function bindBlock( block, program ) {
 
+		if ( state.mapUniformBlock( block, program ) === true ) holdBlock( block );
+
+	}
+
+	function holdBlock( block ) {
+
 		const { id, data } = block;
 		let buffer = buffers[ id ];
 
@@ -32,7 +38,7 @@ function WebGLUniformsGroups( gl, info, capabilities, state ) {
 
 		}
 
-		state.bindUniformBlock( block, program, buffer );
+		state.bindUniformBlock( block, buffer );
 
 	}
 
@@ -467,6 +473,7 @@ function WebGLUniformsGroups( gl, info, capabilities, state ) {
 
 		bind: bind,
 		bindBlock: bindBlock,
+		holdBlock: holdBlock,
 		update: update,
 
 		dispose: dispose

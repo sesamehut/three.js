@@ -369,6 +369,18 @@ function generateEnvMapBlendingDefine( parameters ) {
 
 }
 
+// The camera is one block for every program: a render call sends it once, not to each program again.
+// A vector and a flag in one row, as Metal lays a block out and std140 alike.
+const CAMERA_BLOCK = [
+	'layout(std140) uniform Camera {',
+	'	mat4 projectionMatrix;',
+	'	mat4 viewMatrix;',
+	'	vec4 cameraPlace;',
+	'};',
+	'#define cameraPosition cameraPlace.xyz',
+	'#define isOrthographic ( cameraPlace.w > 0.5 )'
+].join( '\n' );
+
 function WebGLProgram( renderer, cacheKey, parameters, bindingStates ) {
 
 	// TODO Send this event to Three.js DevTools
@@ -557,11 +569,8 @@ function WebGLProgram( renderer, cacheKey, parameters, bindingStates ) {
 
 			'uniform mat4 modelMatrix;',
 			'uniform mat4 modelViewMatrix;',
-			'uniform mat4 projectionMatrix;',
-			'uniform mat4 viewMatrix;',
 			'uniform mat3 normalMatrix;',
-			'uniform vec3 cameraPosition;',
-			'uniform bool isOrthographic;',
+			CAMERA_BLOCK,
 
 			'#ifdef USE_INSTANCING',
 
@@ -725,9 +734,7 @@ function WebGLProgram( renderer, cacheKey, parameters, bindingStates ) {
 			parameters.logarithmicDepthBuffer ? '#define USE_LOGARITHMIC_DEPTH_BUFFER' : '',
 			parameters.reversedDepthBuffer ? '#define USE_REVERSED_DEPTH_BUFFER' : '',
 
-			'uniform mat4 viewMatrix;',
-			'uniform vec3 cameraPosition;',
-			'uniform bool isOrthographic;',
+			CAMERA_BLOCK,
 
 			( parameters.toneMapping !== NoToneMapping ) ? '#define TONE_MAPPING' : '',
 			( parameters.toneMapping !== NoToneMapping ) ? ShaderChunk[ 'tonemapping_pars_fragment' ] : '', // this code is required here because it is used by the toneMapping() function defined below

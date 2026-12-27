@@ -1227,17 +1227,25 @@ function WebGLState( gl, extensions ) {
 
 	}
 
-	function bindUniformBlock( block, program, buffer ) {
+	// Gives a block its binding point in a program. Whether the program reads it at all.
+	function mapUniformBlock( block, program ) {
 
 		const { bindingPoint } = block;
-		const bound = program.blocks ??= [];
+		const read = program.blocks ??= [];
 
-		if ( bound[ bindingPoint ] !== true ) {
+		if ( read[ bindingPoint ] === undefined ) {
 
-			gl.uniformBlockBinding( program.program, gl.getUniformBlockIndex( program.program, block.name ), bindingPoint );
-			bound[ bindingPoint ] = true;
+			const index = gl.getUniformBlockIndex( program.program, block.name );
+			read[ bindingPoint ] = index !== gl.INVALID_INDEX;
+			if ( read[ bindingPoint ] === true ) gl.uniformBlockBinding( program.program, index, bindingPoint );
 
 		}
+
+		return read[ bindingPoint ];
+
+	}
+
+	function bindUniformBlock( { bindingPoint }, buffer ) {
 
 		if ( uboBindings[ bindingPoint ] !== buffer ) {
 
@@ -1415,6 +1423,7 @@ function WebGLState( gl, extensions ) {
 
 		updateUBOMapping: updateUBOMapping,
 		uniformBlockBinding: uniformBlockBinding,
+		mapUniformBlock: mapUniformBlock,
 		bindUniformBlock: bindUniformBlock,
 
 		texStorage2D: texStorage2D,

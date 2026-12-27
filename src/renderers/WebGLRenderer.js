@@ -18,6 +18,7 @@ import {
 	UnsignedShort5551Type,
 	WebGLCoordinateSystem
 } from '../constants.js';
+import { UniformsGroup } from '../core/UniformsGroup.js';
 import { Color } from '../math/Color.js';
 import { Frustum } from '../math/Frustum.js';
 import { FrustumArray } from '../math/FrustumArray.js';
@@ -317,6 +318,13 @@ class WebGLRenderer {
 		let _currentRenderTarget = null;
 		let _currentMaterialId = - 1;
 		let _drawingSides = false;
+
+		// The camera's block (CAMERA_BLOCK): its matrices, its place and whether it is orthographic.
+		const _cameraBlock = new UniformsGroup();
+		_cameraBlock.setName( 'Camera' );
+		_cameraBlock.data = new Float32Array( 36 );
+		_cameraBlock.bindingPoint = 3;
+		_cameraBlock.version = 0;
 
 		let _currentCamera = null;
 
@@ -2418,6 +2426,49 @@ class WebGLRenderer {
 
 		}
 
+		function updateCameraBlock( camera ) {
+
+			const { data } = _cameraBlock;
+			const { projectionMatrix, matrixWorldInverse, matrixWorld } = camera;
+			let changed = false;
+
+			// Compared as the block holds them, in single precision.
+			function put( value, at ) {
+
+				const before = data[ at ];
+				data[ at ] = value;
+				if ( data[ at ] !== before ) changed = true;
+
+			}
+
+			for ( let i = 0; i < 16; i ++ ) {
+
+				put( projectionMatrix.elements[ i ], i );
+				put( matrixWorldInverse.elements[ i ], 16 + i );
+
+			}
+
+			for ( let i = 0; i < 3; i ++ ) put( matrixWorld.elements[ 12 + i ], 32 + i );
+			put( camera.isOrthographicCamera === true ? 1 : 0, 35 );
+
+			if ( changed ) _cameraBlock.version ++;
+
+		}
+
+		function takeCamera( camera ) {
+
+			if ( state.buffers.depth.getReversed() && camera.reversedDepth !== true ) {
+
+				camera._reversedDepth = true;
+				camera.updateProjectionMatrix();
+
+			}
+
+			updateCameraBlock( camera );
+			_currentCamera = camera;
+
+		}
+
 		function setProgram( camera, scene, geometry, material, object ) {
 
 			if ( scene.isScene !== true ) scene = _emptyScene; // scene could be a Mesh, Line, Points, ...
@@ -2625,26 +2676,34 @@ class WebGLRenderer {
 
 			if ( refreshProgram || _currentCamera !== camera ) {
 
-				// common camera uniforms
+				if ( _currentCamera !== camera ) {
 
-				const reversedDepthBuffer = state.buffers.depth.getReversed();
+					takeCamera( camera );
 
-				if ( reversedDepthBuffer && camera.reversedDepth !== true ) {
+					// lighting uniforms depend on the camera so enforce an update
+					// now, in case this material supports lights - or later, when
+					// the next material that does gets activated:
 
-					camera._reversedDepth = true;
-					camera.updateProjectionMatrix();
+					refreshMaterial = true;		// set to true on material change
+					refreshLights = true;		// remains set until update done
 
 				}
 
-				p_uniforms.setValue( _gl, 'projectionMatrix', camera.projectionMatrix );
+				// common camera uniforms
 
-				p_uniforms.setValue( _gl, 'viewMatrix', camera.matrixWorldInverse );
+				if ( material.isRawShaderMaterial === true ) {
 
-				const uCamPos = p_uniforms.map.cameraPosition;
+					p_uniforms.setValue( _gl, 'projectionMatrix', camera.projectionMatrix );
 
-				if ( uCamPos !== undefined ) {
+					p_uniforms.setValue( _gl, 'viewMatrix', camera.matrixWorldInverse );
 
-					uCamPos.setValue( _gl, _vector3.setFromMatrixPosition( camera.matrixWorld ) );
+					const uCamPos = p_uniforms.map.cameraPosition;
+
+					if ( uCamPos !== undefined ) {
+
+						uCamPos.setValue( _gl, _vector3.setFromMatrixPosition( camera.matrixWorld ) );
+
+					}
 
 				}
 
@@ -2655,29 +2714,13 @@ class WebGLRenderer {
 
 				}
 
-				// consider moving isOrthographic to UniformLib and WebGLMaterials, see https://github.com/mrdoob/three.js/pull/26467#issuecomment-1645185067
-
-				if ( material.isMeshPhongMaterial ||
-					material.isMeshToonMaterial ||
-					material.isMeshLambertMaterial ||
-					material.isMeshBasicMaterial ||
-					material.isMeshStandardMaterial ||
-					material.isShaderMaterial ) {
+				if ( material.isRawShaderMaterial === true ) {
 
 					p_uniforms.setValue( _gl, 'isOrthographic', camera.isOrthographicCamera === true );
 
-				}
+				} else {
 
-				if ( _currentCamera !== camera ) {
-
-					_currentCamera = camera;
-
-					// lighting uniforms depend on the camera so enforce an update
-					// now, in case this material supports lights - or later, when
-					// the next material that does gets activated:
-
-					refreshMaterial = true;		// set to true on material change
-					refreshLights = true;		// remains set until update done
+					uniformsGroups.bindBlock( _cameraBlock, program );
 
 				}
 
