@@ -136,6 +136,10 @@ class BufferAttribute extends EventDispatcher {
 		 */
 		this.version = 0;
 
+		// the renderer's buffers that hold it, and which version of it (WebGLAttributes)
+		this._holder = null;
+		this._held = - 1;
+
 		/**
 		 * Cached normalization factor, see {@link MathUtils#getNormalizationScale}.
 		 *

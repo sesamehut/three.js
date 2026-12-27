@@ -74,6 +74,10 @@ class InterleavedBuffer {
 		 */
 		this.version = 0;
 
+		// the renderer's buffers that hold it, and which version of it (WebGLAttributes)
+		this._holder = null;
+		this._held = - 1;
+
 		/**
 		 * The UUID of the interleaved buffer.
 		 *

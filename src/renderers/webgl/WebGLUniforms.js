@@ -66,8 +66,6 @@ const arrayCacheF32 = [];
 
 // Float32Array caches used for uploading Matrix uniforms
 
-const mat4array = new Float32Array( 16 );
-const mat3array = new Float32Array( 9 );
 const mat2array = new Float32Array( 4 );
 
 // Flattening for arrays of vectors and matrices
@@ -277,57 +275,36 @@ function setValueM2( gl, v ) {
 
 }
 
-function setValueM3( gl, v ) {
+// rounds the elements to what the uniform holds, into its cache. Whether that is another than it was.
+function renewMatrix( uniform, v, size ) {
 
-	const cache = this.cache;
-	const elements = v.elements;
+	const elements = v.elements !== undefined ? v.elements : v;
+	let { cache } = uniform;
+	let changed = false;
 
-	if ( elements === undefined ) {
+	if ( cache.length !== size ) cache = uniform.cache = new Float32Array( size ).fill( NaN );
 
-		if ( arraysEqual( cache, v ) ) return;
+	for ( let i = 0; i < size; i ++ ) {
 
-		gl.uniformMatrix3fv( this.addr, false, v );
-
-		copyArray( cache, v );
-
-	} else {
-
-		if ( arraysEqual( cache, elements ) ) return;
-
-		mat3array.set( elements );
-
-		gl.uniformMatrix3fv( this.addr, false, mat3array );
-
-		copyArray( cache, elements );
+		const before = cache[ i ];
+		cache[ i ] = elements[ i ];
+		if ( cache[ i ] !== before ) changed = true;
 
 	}
+
+	return changed;
+
+}
+
+function setValueM3( gl, v ) {
+
+	if ( renewMatrix( this, v, 9 ) ) gl.uniformMatrix3fv( this.addr, false, this.cache );
 
 }
 
 function setValueM4( gl, v ) {
 
-	const cache = this.cache;
-	const elements = v.elements;
-
-	if ( elements === undefined ) {
-
-		if ( arraysEqual( cache, v ) ) return;
-
-		gl.uniformMatrix4fv( this.addr, false, v );
-
-		copyArray( cache, v );
-
-	} else {
-
-		if ( arraysEqual( cache, elements ) ) return;
-
-		mat4array.set( elements );
-
-		gl.uniformMatrix4fv( this.addr, false, mat4array );
-
-		copyArray( cache, elements );
-
-	}
+	if ( renewMatrix( this, v, 16 ) ) gl.uniformMatrix4fv( this.addr, false, this.cache );
 
 }
 

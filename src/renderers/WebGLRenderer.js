@@ -1786,6 +1786,11 @@ class WebGLRenderer {
 
 			_this.onList?.( currentRenderList.opaque, camera );
 
+			// what onList joined is brought to the card as the one it is drawn as
+			updateObjects( currentRenderList.opaque );
+			updateObjects( currentRenderList.transmissive );
+			updateObjects( currentRenderList.transparent );
+
 			_renderBackground = xr.enabled === false || xr.isPresenting === false || xr.hasDepthSensing() === false;
 			if ( _renderBackground ) {
 
@@ -2001,7 +2006,7 @@ class WebGLRenderer {
 
 						}
 
-						const geometry = objects.update( object );
+						const geometry = object.geometry;
 						const material = object.material;
 
 						if ( material.visible ) {
@@ -2018,7 +2023,7 @@ class WebGLRenderer {
 
 					if ( ! object.frustumCulled || object.intersectsFrustum( frustum ) ) {
 
-						const geometry = objects.update( object );
+						const geometry = object.geometry;
 						const material = object.material;
 
 						if ( sortObjects ) {
@@ -2077,6 +2082,12 @@ class WebGLRenderer {
 				projectObject( children[ i ], camera, groupOrder, sortObjects );
 
 			}
+
+		}
+
+		function updateObjects( renderList ) {
+
+			for ( let i = 0, l = renderList.length; i < l; i ++ ) objects.update( renderList[ i ].object );
 
 		}
 

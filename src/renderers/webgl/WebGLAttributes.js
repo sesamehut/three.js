@@ -2,6 +2,9 @@ function WebGLAttributes( gl ) {
 
 	const buffers = new WeakMap();
 
+	// marks a buffer whose present version is with this context, sooner found than in the table.
+	const holder = {};
+
 	function createBuffer( attribute, bufferType ) {
 
 		const array = attribute.array;
@@ -173,6 +176,7 @@ function WebGLAttributes( gl ) {
 			gl.deleteBuffer( data.buffer );
 
 			buffers.delete( attribute );
+			attribute._holder = null;
 
 		}
 
@@ -181,6 +185,8 @@ function WebGLAttributes( gl ) {
 	function update( attribute, bufferType ) {
 
 		if ( attribute.isInterleavedBufferAttribute ) attribute = attribute.data;
+
+		if ( attribute._holder === holder && attribute._held === attribute.version ) return;
 
 		if ( attribute.isGLBufferAttribute ) {
 
@@ -220,6 +226,9 @@ function WebGLAttributes( gl ) {
 			data.version = attribute.version;
 
 		}
+
+		attribute._holder = holder;
+		attribute._held = attribute.version;
 
 	}
 

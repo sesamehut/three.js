@@ -9,15 +9,8 @@ function WebGLObjects( gl, geometries, attributes, bindingStates, info ) {
 		const geometry = object.geometry;
 		const buffergeometry = geometries.get( object, geometry );
 
-		// Update once per frame
-
-		if ( updateMap.get( buffergeometry ) !== frame ) {
-
-			geometries.update( buffergeometry );
-
-			updateMap.set( buffergeometry, frame );
-
-		}
+		// a buffer tells by its version that it is up to date, sooner than a table of what this frame has asked
+		geometries.update( buffergeometry );
 
 		if ( object.isInstancedMesh ) {
 
@@ -27,17 +20,11 @@ function WebGLObjects( gl, geometries, attributes, bindingStates, info ) {
 
 			}
 
-			if ( updateMap.get( object ) !== frame ) {
+			attributes.update( object.instanceMatrix, gl.ARRAY_BUFFER );
 
-				attributes.update( object.instanceMatrix, gl.ARRAY_BUFFER );
+			if ( object.instanceColor !== null ) {
 
-				if ( object.instanceColor !== null ) {
-
-					attributes.update( object.instanceColor, gl.ARRAY_BUFFER );
-
-				}
-
-				updateMap.set( object, frame );
+				attributes.update( object.instanceColor, gl.ARRAY_BUFFER );
 
 			}
 
