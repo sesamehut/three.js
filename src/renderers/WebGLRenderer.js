@@ -57,6 +57,9 @@ import { createCanvasElement, probeAsync, error, warn, log } from '../utils.js';
 import { ColorManagement } from '../math/ColorManagement.js';
 import { getDFGLUT } from './shaders/DFGLUTData.js';
 
+// Samplers whose textures are the lights', whichever material reads them.
+const LIGHT_MAPS = [ 'sunShadowMap', 'directionalShadowMap', 'spotShadowMap', 'pointShadowMap', 'spotLightMap' ];
+
 /**
  * This renderer uses WebGL 2 to display scenes.
  *
@@ -319,6 +322,18 @@ class WebGLRenderer {
 		let _currentMaterialId = - 1;
 		let _drawingSides = false;
 
+		// What a program depends on besides the material, the geometry and the object: a record for each
+		// different set of it, found once in a render call and told by its identity from then on.
+		const _surroundings = [];
+		let _currentSurroundings = null;
+		let _surroundedScene = null;
+
+		// Stands for the WebGL context: what was found out about a draw is worth nothing in another.
+		let _context;
+
+		// What a shader written whole names where it looks through the camera.
+		const SEES = /#include|projectionMatrix|viewMatrix|cameraPosition|isOrthographic/;
+
 		// The camera's block (CAMERA_BLOCK): its matrices, its place and whether it is orthographic.
 		const _cameraBlock = new UniformsGroup();
 		_cameraBlock.setName( 'Camera' );
@@ -451,6 +466,8 @@ class WebGLRenderer {
 		}
 
 		function initGLContext() {
+
+			_context = {};
 
 			extensions = new WebGLExtensions( _gl );
 			extensions.init();
@@ -1177,6 +1194,7 @@ class WebGLRenderer {
 
 			releaseMaterialProgramReferences( material );
 
+			properties.get( material ).__version = - 1;
 			properties.remove( material );
 
 		}
@@ -1212,7 +1230,8 @@ class WebGLRenderer {
 
 			const frontFaceCW = ( object.isMesh && object.matrixWorld.determinantAffine() < 0 );
 
-			const program = setProgram( camera, scene, geometry, material, object );
+			const again = drawAgain( camera, scene, geometry, material, object );
+			const program = again === null ? setProgram( camera, scene, geometry, material, object ) : again.program;
 
 			state.setMaterial( material, frontFaceCW );
 
@@ -1264,14 +1283,24 @@ class WebGLRenderer {
 
 			//
 
-			bindingStates.setup( object, material, program, geometry, index );
-
 			let attribute;
 			let renderer = bufferRenderer;
 
-			if ( index !== null ) {
+			if ( again === null ) {
 
-				attribute = attributes.get( index );
+				const binding = bindingStates.setup( object, material, program, geometry, index );
+
+				if ( index !== null ) attribute = attributes.get( index );
+
+				rememberDraw( geometry, material, object, program, binding, attribute );
+
+			} else {
+
+				attribute = again.attribute;
+
+			}
+
+			if ( index !== null ) {
 
 				renderer = indexedBufferRenderer;
 				renderer.setIndex( attribute );
@@ -1705,6 +1734,7 @@ class WebGLRenderer {
 
 			currentRenderState = renderStates.get( scene, renderStateStack.length );
 			currentRenderState.init( camera );
+			_currentSurroundings = null;
 
 			currentRenderState.state.textureUnits = textures.getTextureUnits();
 			renderStateStack.push( currentRenderState );
@@ -1857,6 +1887,8 @@ class WebGLRenderer {
 			bindingStates.resetDefaultState();
 			_currentMaterialId = - 1;
 			_currentCamera = null;
+			_currentSurroundings = null;
+			_surroundedScene = null;
 
 			renderStateStack.pop();
 
@@ -2167,6 +2199,7 @@ class WebGLRenderer {
 		function renderObjects( renderList, scene, camera ) {
 
 			const overrideMaterial = scene.isScene === true ? scene.overrideMaterial : null;
+			_currentSurroundings = null;
 
 			for ( let i = 0, l = renderList.length; i < l; i ++ ) {
 
@@ -2282,6 +2315,7 @@ class WebGLRenderer {
 				if ( materialProperties.currentProgram === program && materialProperties.lightsStateVersion === lightsStateVersion ) {
 
 					updateCommonMaterialProperties( material, parameters );
+					materialProperties.uniformsList = null; // its blocks may be others
 
 					return program;
 
@@ -2335,6 +2369,41 @@ class WebGLRenderer {
 			materialProperties.uniformsList = null;
 
 			return program;
+
+		}
+
+		function findSurroundings( scene ) {
+
+			// It may be filtered here for the first time, by renderings of their own.
+			const envMap = scene.environment === null ? null : environments.get( scene.environment, true );
+
+			// By their numbers: a record outlives the scene it was made for.
+			const from = envMap === null ? - 1 : envMap.id;
+			const haze = scene.fog === null ? 0 : ( scene.fog.isFogExp2 === true ? 2 : 1 );
+			const lights = currentRenderState.state.lights.state.version;
+			const grids = countLightProbeGrids( currentRenderState.state.lightProbeGridArray );
+			const toScreen = _currentRenderTarget === null || _currentRenderTarget.isXRRenderTarget === true;
+			const toneMapping = toScreen ? _this.toneMapping : NoToneMapping;
+			const colorSpace = ( _currentRenderTarget === null ) ? _this.outputColorSpace : ( toScreen ? _currentRenderTarget.texture.colorSpace : ColorManagement.workingColorSpace );
+
+			_surroundedScene = scene;
+
+			for ( let i = 0; i < _surroundings.length; i ++ ) {
+
+				const one = _surroundings[ i ];
+
+				if ( one.lights === lights && one.from === from && one.haze === haze && one.colorSpace === colorSpace &&
+					one.toneMapping === toneMapping && one.grids === grids ) {
+
+					_currentSurroundings = one;
+					return;
+
+				}
+
+			}
+
+			if ( _surroundings.length === 32 ) _surroundings.length = 0;
+			_surroundings.push( _currentSurroundings = { lights, from, haze, colorSpace, toneMapping, grids } );
 
 		}
 
@@ -2475,6 +2544,163 @@ class WebGLRenderer {
 
 			updateCameraBlock( camera );
 			_currentCamera = camera;
+
+		}
+
+		// What a program is still handed for each draw once its numbers are all in blocks: textures, the object's
+		// matrices and the blocks, and for a shader written whole the values it was given. Null for a program
+		// that is handed anything else.
+		function findHandovers( program, uniforms, material ) {
+
+			const whole = material.isShaderMaterial === true;
+			const handovers = { modelViewMatrix: null, normalMatrix: null, modelMatrix: null, receiveShadow: null, envMap: null, toneMappingExposure: null, lightMaps: [], values: [], blocks: [], looks: false };
+
+			for ( const uniform of program.getUniforms().seq ) {
+
+				const { id } = uniform;
+
+				const texture = uniform.units !== null && uniform.units !== undefined;
+
+				if ( id === 'transmissionSamplerMap' ) return null;
+				else if ( handovers[ id ] === null && ( whole === false || uniforms[ id ] === undefined ) ) handovers[ id ] = uniform;
+				else if ( texture && LIGHT_MAPS.includes( id ) ) handovers.lightMaps.push( uniform );
+				else if ( uniforms[ id ] === undefined || ( texture === false && whole === false ) ) return null;
+				else handovers.values.push( { uniform, id, uniforms, field: whole === false && material[ id ] !== undefined } );
+
+			}
+
+			// Written whole and naming nothing of the camera's: a pass over the screen, whose own camera would
+			// else take the place of the scene's in the block, to be sent again both times.
+			const blind = whole && Object.hasOwn( material, 'onBeforeCompile' ) === false &&
+				SEES.test( material.vertexShader ) === false && SEES.test( material.fragmentShader ) === false;
+
+			const blocks = [ ...( blind ? [] : [ _cameraBlock ] ), ...( material.uniformsGroups ?? [] ) ];
+			if ( blocks.some( ( block ) => block.data === undefined ) ) return null;
+
+			handovers.blocks = blocks.filter( ( block ) => state.mapUniformBlock( block, program ) );
+			handovers.looks = handovers.blocks.includes( _cameraBlock );
+
+			return handovers;
+
+		}
+
+		// Notes down a draw that needs no more than its handovers for as long as nothing else about it changes.
+		function rememberDraw( geometry, material, object, program, binding, attribute ) {
+
+			// A map of the material's own may be filtered anew at any draw.
+			if ( material.envMap || _drawingSides === true || _clippingEnabled === true ) return;
+
+			const materialProperties = properties.get( material );
+			const whole = material.isShaderMaterial === true;
+
+			if ( whole && ( material.isRawShaderMaterial === true || material.fog === true || materialProperties.needsLights ) ) return;
+			if ( material.wireframe === true || object.isSkinnedMesh || object.isBatchedMesh || object.isSprite || object.morphTexture ||
+				geometry.morphAttributes.position !== undefined || geometry.morphAttributes.normal !== undefined || geometry.morphAttributes.color !== undefined ) return;
+
+			// Who brings its numbers up to date: the same for as long as the material has this version.
+			const keeper = _this.keeperOf?.( material ) ?? null;
+			if ( whole === false && keeper === null ) return;
+
+			const list = getUniformList( materialProperties );
+			if ( list.handovers === undefined ) list.handovers = findHandovers( program, materialProperties.uniforms, material );
+			if ( list.handovers === null ) return;
+
+			const { index } = geometry;
+			const draw = {
+				context: _context, material, geometry, object: object.id,
+				surroundings: _currentSurroundings,
+				version: material.version, layout: geometry._layout,
+				instanceMatrix: object.instanceMatrix, instanceColor: object.instanceColor,
+				index, indexVersion: index === null ? 0 : index.version, attribute,
+				materialProperties, program, binding,
+				envMap: materialProperties.envMap,
+				handovers: list.handovers, keeper, whole
+			};
+
+			// One for each material it wears, in each picture it is in.
+			const others = ( object._draws ?? [] ).filter( ( one ) => one.context === _context && ( one.material !== material || one.geometry !== geometry || one.surroundings !== draw.surroundings ) );
+			object._draws = [ draw, ...others.slice( 0, 3 ) ];
+
+		}
+
+		// Sets the draw up as its like was the last time, or gives null where there was none.
+		function drawAgain( camera, scene, geometry, material, object ) {
+
+			if ( scene.isScene !== true ) scene = _emptyScene;
+			if ( _currentSurroundings === null || _surroundedScene !== scene ) findSurroundings( scene );
+
+			const draws = object._draws;
+
+			if ( draws === null || material.wireframe === true || _drawingSides === true || _clippingEnabled === true ) return null;
+
+			let draw = null;
+
+			for ( let i = 0; i < draws.length; i ++ ) {
+
+				const one = draws[ i ];
+				if ( one.material === material && one.geometry === geometry && one.surroundings === _currentSurroundings && one.context === _context ) {
+
+					draw = one;
+					break;
+
+				}
+
+			}
+
+			if ( draw === null ) return null;
+
+			const { program, materialProperties, handovers, index } = draw;
+
+			// A material thrown away starts anew, and so does what it was drawn with.
+			if ( draw.version !== material.version || materialProperties.__version !== material.version || program.program === undefined ) return null;
+
+			if ( draw.layout !== geometry._layout || index !== geometry.index || ( index !== null && index.version !== draw.indexVersion ) ||
+				draw.instanceMatrix !== object.instanceMatrix || draw.instanceColor !== object.instanceColor || draw.object !== object.id ) return null;
+
+			const refresh = _currentMaterialId !== material.id || _currentCamera !== camera || state.usesProgram( program.program ) === false ||
+				( draw.whole && material.uniformsNeedUpdate === true );
+
+			if ( refresh && draw.keeper !== null ) draw.keeper.renew();
+
+			if ( bindingStates.resume( draw.binding ) === false ) return null;
+
+			state.useProgram( program.program );
+			_currentMaterialId = material.id;
+			if ( handovers.looks === true && _currentCamera !== camera ) takeCamera( camera );
+
+			if ( refresh ) {
+
+				const { lightMaps, values } = handovers;
+				const lights = currentRenderState.state.lights.state;
+
+				for ( let i = 0; i < lightMaps.length; i ++ ) lightMaps[ i ].setValue( _gl, lights[ lightMaps[ i ].id ], textures );
+
+				// By their names each time: a picture or a uniform may be another one with nobody told.
+				for ( let i = 0; i < values.length; i ++ ) {
+
+					const { uniform, id, uniforms, field } = values[ i ];
+					uniform.setValue( _gl, field ? material[ id ] : uniforms[ id ].value, textures );
+
+				}
+
+				if ( handovers.envMap !== null ) handovers.envMap.setValue( _gl, draw.envMap, textures );
+				if ( handovers.toneMappingExposure !== null ) handovers.toneMappingExposure.setValue( _gl, _this.toneMappingExposure );
+				if ( draw.whole ) material.uniformsNeedUpdate = false;
+
+			}
+
+			if ( handovers.receiveShadow !== null ) handovers.receiveShadow.setValue( _gl, object.receiveShadow );
+			materialProperties.receiveShadow = object.receiveShadow;
+
+			if ( handovers.modelViewMatrix !== null ) handovers.modelViewMatrix.setValue( _gl, object.modelViewMatrix );
+			if ( handovers.normalMatrix !== null ) handovers.normalMatrix.setValue( _gl, object.normalMatrix );
+			if ( handovers.modelMatrix !== null ) handovers.modelMatrix.setValue( _gl, object.matrixWorld );
+
+			const { blocks } = handovers;
+
+			for ( let i = 0; i < blocks.length; i ++ ) uniformsGroups.holdBlock( blocks[ i ] );
+
+			return draw;
 
 		}
 

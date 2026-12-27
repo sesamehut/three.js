@@ -273,6 +273,9 @@ class Object3D extends EventDispatcher {
 		 */
 		this.matrixWorldNeedsUpdate = false;
 
+		// What the renderer found out about its last draws, to draw it alike again.
+		this._draws = null;
+
 		/**
 		 * The layer membership of the 3D object. The 3D object is only visible if it has
 		 * at least one layer in common with the camera in use. This property can also be

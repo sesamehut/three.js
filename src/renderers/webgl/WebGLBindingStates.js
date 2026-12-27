@@ -47,6 +47,24 @@ function WebGLBindingStates( gl, attributes ) {
 
 		}
 
+		return state;
+
+	}
+
+	// Takes up a state set up before for the very same buffers. Whether it still can.
+	function resume( state ) {
+
+		if ( state.saved === null || forceUpdate ) return false;
+
+		if ( currentState !== state ) {
+
+			currentState = state;
+			bindVertexArrayObject( state.object );
+
+		}
+
+		return true;
+
 	}
 
 	function createVertexArrayObject() {
@@ -61,9 +79,10 @@ function WebGLBindingStates( gl, attributes ) {
 
 	}
 
-	function deleteVertexArrayObject( vao ) {
+	function releaseBindingState( state ) {
 
-		return gl.deleteVertexArray( vao );
+		gl.deleteVertexArray( state.object );
+		state.saved = null;
 
 	}
 
@@ -139,7 +158,7 @@ function WebGLBindingStates( gl, attributes ) {
 			enabledAttributes: enabledAttributes,
 			attributeDivisors: attributeDivisors,
 			object: vao,
-			attributes: {},
+			saved: null,
 			index: null
 
 		};
@@ -148,44 +167,30 @@ function WebGLBindingStates( gl, attributes ) {
 
 	function needsUpdate( object, geometry, program, index ) {
 
-		const cachedAttributes = currentState.attributes;
+		// A state belongs to one program, so the names it was saved with are the program's.
+		const saved = currentState.saved;
+
+		if ( saved === null || currentState.index !== index ) return true;
+
 		const geometryAttributes = geometry.attributes;
 
-		let attributesNum = 0;
+		for ( let i = 0, l = saved.length; i < l; i ++ ) {
 
-		const programAttributes = program.getAttributes();
+			const { name, attribute, data } = saved[ i ];
+			let geometryAttribute = geometryAttributes[ name ];
 
-		for ( const name in programAttributes ) {
+			if ( geometryAttribute === undefined ) {
 
-			const programAttribute = programAttributes[ name ];
-
-			if ( programAttribute.location >= 0 ) {
-
-				const cachedAttribute = cachedAttributes[ name ];
-				let geometryAttribute = geometryAttributes[ name ];
-
-				if ( geometryAttribute === undefined ) {
-
-					if ( name === 'instanceMatrix' && object.instanceMatrix ) geometryAttribute = object.instanceMatrix;
-					if ( name === 'instanceColor' && object.instanceColor ) geometryAttribute = object.instanceColor;
-
-				}
-
-				if ( cachedAttribute === undefined ) return true;
-
-				if ( cachedAttribute.attribute !== geometryAttribute ) return true;
-
-				if ( geometryAttribute && cachedAttribute.data !== geometryAttribute.data ) return true;
-
-				attributesNum ++;
+				if ( name === 'instanceMatrix' && object.instanceMatrix ) geometryAttribute = object.instanceMatrix;
+				if ( name === 'instanceColor' && object.instanceColor ) geometryAttribute = object.instanceColor;
 
 			}
 
+			if ( attribute !== geometryAttribute ) return true;
+
+			if ( geometryAttribute && data !== geometryAttribute.data ) return true;
+
 		}
-
-		if ( currentState.attributesNum !== attributesNum ) return true;
-
-		if ( currentState.index !== index ) return true;
 
 		return false;
 
@@ -193,9 +198,8 @@ function WebGLBindingStates( gl, attributes ) {
 
 	function saveCache( object, geometry, program, index ) {
 
-		const cache = {};
+		const saved = [];
 		const attributes = geometry.attributes;
-		let attributesNum = 0;
 
 		const programAttributes = program.getAttributes();
 
@@ -214,25 +218,13 @@ function WebGLBindingStates( gl, attributes ) {
 
 				}
 
-				const data = {};
-				data.attribute = attribute;
-
-				if ( attribute && attribute.data ) {
-
-					data.data = attribute.data;
-
-				}
-
-				cache[ name ] = data;
-
-				attributesNum ++;
+				saved.push( { name, attribute, data: attribute ? attribute.data : undefined } );
 
 			}
 
 		}
 
-		currentState.attributes = cache;
-		currentState.attributesNum = attributesNum;
+		currentState.saved = saved;
 
 		currentState.index = index;
 
@@ -503,7 +495,7 @@ function WebGLBindingStates( gl, attributes ) {
 
 					for ( const wireframe in stateMap ) {
 
-						deleteVertexArrayObject( stateMap[ wireframe ].object );
+						releaseBindingState( stateMap[ wireframe ] );
 
 						delete stateMap[ wireframe ];
 
@@ -537,7 +529,7 @@ function WebGLBindingStates( gl, attributes ) {
 
 				for ( const wireframe in stateMap ) {
 
-					deleteVertexArrayObject( stateMap[ wireframe ].object );
+					releaseBindingState( stateMap[ wireframe ] );
 
 					delete stateMap[ wireframe ];
 
@@ -569,7 +561,7 @@ function WebGLBindingStates( gl, attributes ) {
 
 				for ( const wireframe in stateMap ) {
 
-					deleteVertexArrayObject( stateMap[ wireframe ].object );
+					releaseBindingState( stateMap[ wireframe ] );
 
 					delete stateMap[ wireframe ];
 
@@ -601,7 +593,7 @@ function WebGLBindingStates( gl, attributes ) {
 
 				for ( const wireframe in stateMap ) {
 
-					deleteVertexArrayObject( stateMap[ wireframe ].object );
+					releaseBindingState( stateMap[ wireframe ] );
 
 					delete stateMap[ wireframe ];
 
@@ -649,6 +641,7 @@ function WebGLBindingStates( gl, attributes ) {
 	return {
 
 		setup: setup,
+		resume: resume,
 		reset: reset,
 		resetDefaultState: resetDefaultState,
 		dispose: dispose,

@@ -564,6 +564,12 @@ function WebGLState( gl, extensions ) {
 
 	}
 
+	function usesProgram( program ) {
+
+		return currentProgram === program;
+
+	}
+
 	function useProgram( program ) {
 
 		if ( currentProgram !== program ) {
@@ -1395,6 +1401,7 @@ function WebGLState( gl, extensions ) {
 		bindFramebuffer: bindFramebuffer,
 		drawBuffers: drawBuffers,
 
+		usesProgram: usesProgram,
 		useProgram: useProgram,
 
 		setBlending: setBlending,
