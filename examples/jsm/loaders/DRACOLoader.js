@@ -505,6 +505,29 @@ class DRACOLoader extends Loader {
 
 	}
 
+	/**
+	 * Terminates the workers that have no task. A decoder's memory grows to the largest geometry
+	 * it has met and never shrinks, so this is how an idle loader gives it back. The loader can
+	 * still be used: the next task creates its worker from the decoder that is already loaded.
+	 *
+	 * @return {DRACOLoader} A reference to this loader.
+	 */
+	releaseWorkers() {
+
+		this.workerPool = this.workerPool.filter( ( worker ) => {
+
+			const busy = Object.keys( worker._taskCosts ).length > 0;
+
+			if ( ! busy ) worker.terminate();
+
+			return busy;
+
+		} );
+
+		return this;
+
+	}
+
 	dispose() {
 
 		for ( let i = 0; i < this.workerPool.length; ++ i ) {
