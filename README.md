@@ -1,5 +1,10 @@
 # three.js
 
+> **This is Sesame Hut's branch of three.js r187.** Every commit after `r187` is one change: its message says what it does and why.
+>
+> - A build: `npm ci && npm run build && npm pack`. The package keeps the version of the release it starts from, so that addons accept it. Builds are told apart by the tag of the [release](https://github.com/sesamehut/three.js/releases) that holds them.
+> - The next three.js release: start `sesamehut-r<n>` from its tag, `git cherry-pick` the commits one by one, and leave out what three.js does itself by then.
+
 [![NPM Package][npm]][npm-url]
 [![Build Size][build-size]][build-size-url]
 [![NPM Downloads][npm-downloads]][npmtrends-url]
