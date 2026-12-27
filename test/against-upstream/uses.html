@@ -205,6 +205,28 @@
 
 			};
 
+			// Its light is an attribute, all dark until the geometry has one.
+			const lit = ( T, random ) => {
+
+				const material = own( T, random );
+				material.vertexShader = 'attribute vec3 light; varying vec3 n; void main() { n = light; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1. ); }';
+				material.fragmentShader = 'varying vec3 n; uniform vec3 tint; void main() { gl_FragColor = vec4( tint * .4 + n * .6, 1. ); }';
+				return material;
+
+			};
+
+			const light = ( T, geometry ) => new T.BufferAttribute( new Float32Array( 3 * geometry.attributes.position.count ).map( ( _, i ) => i % 5 / 4 ), 3 );
+
+			// Has all the geometries keep their attributes in one record, and draws them so. What one is given, all have.
+			const share = ( { meshes }, draw ) => {
+
+				const [ { geometry: first } ] = meshes;
+				for ( const { geometry } of meshes ) geometry.attributes = first.attributes;
+				draw( 3 );
+				return first;
+
+			};
+
 			const morphed = ( T, random ) => {
 
 				const material = own( T, random );
@@ -220,6 +242,15 @@
 				[ 'an attribute put into geometry.attributes', own, ( T, { meshes } ) => meshes.forEach( ( { geometry } ) => ( geometry.attributes.position = pulled( T ) ) ) ],
 				[ 'the same under a built-in material', builtIn, ( T, { meshes } ) => meshes.forEach( ( { geometry } ) => ( geometry.attributes.position = pulled( T ) ) ) ],
 				[ 'an attribute taken away', own, ( T, { meshes } ) => meshes.forEach( ( { geometry } ) => geometry.deleteAttribute( 'normal' ) ) ],
+				[ 'an attribute the shader had to do without', lit, ( T, { meshes } ) => meshes.forEach( ( { geometry } ) => geometry.setAttribute( 'light', light( T, geometry ) ) ) ],
+				[ 'the same, given to one of the geometries that share their attributes', lit, ( T, made, _, draw ) => {
+
+					const first = share( made, draw );
+					first.setAttribute( 'light', light( T, first ) );
+
+				} ],
+				[ 'shared attributes, one put in the place of another', own, ( T, made, _, draw ) => share( made, draw ).setAttribute( 'position', pulled( T ) ) ],
+				[ 'shared attributes, one taken away', own, ( T, made, _, draw ) => share( made, draw ).deleteAttribute( 'normal' ) ],
 				[ 'another index', own, ( T, { meshes } ) => meshes.forEach( ( { geometry } ) => geometry.setIndex( [ ...geometry.index.array ].slice( 0, 18 ) ) ) ],
 				[ 'an index written anew', own, ( T, { meshes } ) => meshes.forEach( ( { geometry: { index } } ) => ( index.array.fill( 0, 12 ), index.needsUpdate = true ) ) ],
 				[ 'another draw range', own, ( T, { meshes } ) => meshes.forEach( ( { geometry } ) => geometry.setDrawRange( 0, 6 ) ) ],
