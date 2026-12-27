@@ -1233,6 +1233,10 @@ function WebGLState( gl, extensions ) {
 
 	}
 
+	// The binding points of blocks packed by their owner are counted from the last: an ordinary group takes
+	// its index in the program, from the first.
+	const lastBindingPoint = gl.getParameter( gl.MAX_UNIFORM_BUFFER_BINDINGS ) - 1;
+
 	// Gives a block its binding point in a program. Whether the program reads it at all.
 	function mapUniformBlock( block, program ) {
 
@@ -1243,7 +1247,7 @@ function WebGLState( gl, extensions ) {
 
 			const index = gl.getUniformBlockIndex( program.program, block.name );
 			read[ bindingPoint ] = index !== gl.INVALID_INDEX;
-			if ( read[ bindingPoint ] === true ) gl.uniformBlockBinding( program.program, index, bindingPoint );
+			if ( read[ bindingPoint ] === true ) gl.uniformBlockBinding( program.program, index, lastBindingPoint - bindingPoint );
 
 		}
 
@@ -1251,12 +1255,14 @@ function WebGLState( gl, extensions ) {
 
 	}
 
-	function bindUniformBlock( { bindingPoint }, buffer ) {
+	function bindUniformBlock( block, buffer ) {
 
-		if ( uboBindings[ bindingPoint ] !== buffer ) {
+		const point = lastBindingPoint - block.bindingPoint;
 
-			gl.bindBufferBase( gl.UNIFORM_BUFFER, bindingPoint, buffer );
-			uboBindings[ bindingPoint ] = buffer;
+		if ( uboBindings[ point ] !== buffer ) {
+
+			gl.bindBufferBase( gl.UNIFORM_BUFFER, point, buffer );
+			uboBindings[ point ] = buffer;
 
 		}
 
