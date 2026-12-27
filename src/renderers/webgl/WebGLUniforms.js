@@ -63,7 +63,6 @@ const emptyCubeTexture = /*@__PURE__*/ new CubeTexture();
 // Array Caches (provide typed arrays for temporary by size)
 
 const arrayCacheF32 = [];
-const arrayCacheI32 = [];
 
 // Float32Array caches used for uploading Matrix uniforms
 
@@ -129,29 +128,6 @@ function copyArray( a, b ) {
 		a[ i ] = b[ i ];
 
 	}
-
-}
-
-// Texture unit allocation
-
-function allocTexUnits( textures, n ) {
-
-	let r = arrayCacheI32[ n ];
-
-	if ( r === undefined ) {
-
-		r = new Int32Array( n );
-		arrayCacheI32[ n ] = r;
-
-	}
-
-	for ( let i = 0; i !== n; ++ i ) {
-
-		r[ i ] = textures.allocateTextureUnit();
-
-	}
-
-	return r;
 
 }
 
@@ -574,7 +550,7 @@ function initShadowTexture( texture ) {
 function setValueT1( gl, v, textures ) {
 
 	const cache = this.cache;
-	const unit = textures.allocateTextureUnit();
+	const unit = this.units[ 0 ];
 
 	if ( cache[ 0 ] !== unit ) {
 
@@ -602,7 +578,7 @@ function setValueT1( gl, v, textures ) {
 function setValueT3D1( gl, v, textures ) {
 
 	const cache = this.cache;
-	const unit = textures.allocateTextureUnit();
+	const unit = this.units[ 0 ];
 
 	if ( cache[ 0 ] !== unit ) {
 
@@ -618,7 +594,7 @@ function setValueT3D1( gl, v, textures ) {
 function setValueT6( gl, v, textures ) {
 
 	const cache = this.cache;
-	const unit = textures.allocateTextureUnit();
+	const unit = this.units[ 0 ];
 
 	if ( cache[ 0 ] !== unit ) {
 
@@ -646,7 +622,7 @@ function setValueT6( gl, v, textures ) {
 function setValueT2DArray1( gl, v, textures ) {
 
 	const cache = this.cache;
-	const unit = textures.allocateTextureUnit();
+	const unit = this.units[ 0 ];
 
 	if ( cache[ 0 ] !== unit ) {
 
@@ -836,9 +812,8 @@ function setValueT1Array( gl, v, textures ) {
 
 	const cache = this.cache;
 
-	const n = v.length;
-
-	const units = allocTexUnits( textures, n );
+	const units = this.units;
+	const n = Math.min( v.length, units.length );
 
 	if ( ! arraysEqual( cache, units ) ) {
 
@@ -872,9 +847,8 @@ function setValueT3DArray( gl, v, textures ) {
 
 	const cache = this.cache;
 
-	const n = v.length;
-
-	const units = allocTexUnits( textures, n );
+	const units = this.units;
+	const n = Math.min( v.length, units.length );
 
 	if ( ! arraysEqual( cache, units ) ) {
 
@@ -896,9 +870,8 @@ function setValueT6Array( gl, v, textures ) {
 
 	const cache = this.cache;
 
-	const n = v.length;
-
-	const units = allocTexUnits( textures, n );
+	const units = this.units;
+	const n = Math.min( v.length, units.length );
 
 	if ( ! arraysEqual( cache, units ) ) {
 
@@ -932,9 +905,8 @@ function setValueT2DArrayArray( gl, v, textures ) {
 
 	const cache = this.cache;
 
-	const n = v.length;
-
-	const units = allocTexUnits( textures, n );
+	const units = this.units;
+	const n = Math.min( v.length, units.length );
 
 	if ( ! arraysEqual( cache, units ) ) {
 
@@ -1017,6 +989,7 @@ class SingleUniform {
 		this.cache = [];
 		this.type = activeInfo.type;
 		this.setValue = getSingularSetter( activeInfo.type );
+		this.units = null;
 
 		// this.path = activeInfo.name; // DEBUG
 
@@ -1034,6 +1007,7 @@ class PureArrayUniform {
 		this.type = activeInfo.type;
 		this.size = activeInfo.size;
 		this.setValue = getPureArraySetter( activeInfo.type );
+		this.units = null;
 
 		// this.path = activeInfo.name; // DEBUG
 
@@ -1140,6 +1114,92 @@ function parseUniform( activeInfo, addr, container ) {
 
 }
 
+// A sampler has the same texture unit in every program, by its name, and no two of one program share one.
+// What many programs read (the surroundings, the shadows, a lightmap) then stays bound from draw to draw.
+
+const _samplerUnits = new WeakMap();
+
+function assignTextureUnits( gl, uniforms ) {
+
+	let known = _samplerUnits.get( gl );
+
+	if ( known === undefined ) {
+
+		known = { units: new Map(), names: new Array( gl.getParameter( gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS ) ).fill( 0 ) };
+		_samplerUnits.set( gl, known );
+
+	}
+
+	const { units, names } = known;
+	const taken = new Set();
+	const left = [];
+
+	function visit( seq, path ) {
+
+		for ( const u of seq ) {
+
+			if ( u.seq !== undefined ) {
+
+				visit( u.seq, path + u.id + '.' );
+
+			} else if ( isSampler( u.type ) ) {
+
+				u.units = new Int32Array( u.size || 1 );
+
+				for ( let i = 0; i < u.units.length; i ++ ) {
+
+					const name = path + u.id + '.' + i;
+					const unit = units.get( name );
+
+					if ( unit === undefined || taken.has( unit ) ) {
+
+						left.push( [ u, i, name ] );
+
+					} else {
+
+						u.units[ i ] = unit;
+						taken.add( unit );
+
+					}
+
+				}
+
+			}
+
+		}
+
+	}
+
+	visit( uniforms, '' );
+
+	for ( const [ u, i, name ] of left ) {
+
+		// Of the units this program has free, the one the fewest names have.
+		let unit = - 1;
+
+		for ( let one = 0; one < names.length; one ++ ) {
+
+			if ( ! taken.has( one ) && ( unit === - 1 || names[ one ] < names[ unit ] ) ) unit = one;
+
+		}
+
+		u.units[ i ] = unit;
+		taken.add( unit );
+		names[ unit ] ++;
+		if ( ! units.has( name ) ) units.set( name, unit );
+
+	}
+
+}
+
+function isSampler( type ) {
+
+	const setter = getSingularSetter( type );
+
+	return setter === setValueT1 || setter === setValueT3D1 || setter === setValueT6 || setter === setValueT2DArray1;
+
+}
+
 // Root Container
 
 class WebGLUniforms {
@@ -1188,6 +1248,8 @@ class WebGLUniforms {
 			this.seq = shadowSamplers.concat( otherUniforms );
 
 		}
+
+		assignTextureUnits( gl, this.seq );
 
 	}
 

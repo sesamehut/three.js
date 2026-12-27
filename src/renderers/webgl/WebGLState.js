@@ -399,8 +399,9 @@ function WebGLState( gl, extensions ) {
 
 	}
 
+	const { TEXTURE0 } = gl;
 	let currentTextureSlot = null;
-	let currentBoundTextures = {};
+	const currentBoundTextures = [];
 
 	const scissorParam = gl.getParameter( gl.SCISSOR_BOX );
 	const viewportParam = gl.getParameter( gl.VIEWPORT );
@@ -932,16 +933,18 @@ function WebGLState( gl, extensions ) {
 
 		}
 
-		let boundTexture = currentBoundTextures[ webglSlot ];
+		let boundTexture = currentBoundTextures[ webglSlot - TEXTURE0 ];
 
 		if ( boundTexture === undefined ) {
 
-			boundTexture = { type: undefined, texture: undefined };
-			currentBoundTextures[ webglSlot ] = boundTexture;
+			boundTexture = { type: undefined, texture: undefined, source: null, version: 0 };
+			currentBoundTextures[ webglSlot - TEXTURE0 ] = boundTexture;
 
 		}
 
 		if ( boundTexture.type !== webglType || boundTexture.texture !== webglTexture ) {
+
+			boundTexture.source = null;
 
 			if ( currentTextureSlot !== webglSlot ) {
 
@@ -961,7 +964,7 @@ function WebGLState( gl, extensions ) {
 
 	function unbindTexture() {
 
-		const boundTexture = currentBoundTextures[ currentTextureSlot ];
+		const boundTexture = currentBoundTextures[ currentTextureSlot - TEXTURE0 ];
 
 		if ( boundTexture !== undefined && boundTexture.type !== undefined ) {
 
@@ -969,6 +972,40 @@ function WebGLState( gl, extensions ) {
 
 			boundTexture.type = undefined;
 			boundTexture.texture = undefined;
+			boundTexture.source = null;
+
+		}
+
+	}
+
+	// Whether a slot still has what it was last given for a texture, which has not changed since.
+	function holdsTexture( texture, webglSlot ) {
+
+		const boundTexture = currentBoundTextures[ webglSlot - TEXTURE0 ];
+
+		return boundTexture !== undefined && boundTexture.source === texture && boundTexture.version === texture.version;
+
+	}
+
+	// Binds a texture for good: the next to ask for the same one is told by holdsTexture() that it is there.
+	function holdTexture( texture, webglType, webglTexture, webglSlot ) {
+
+		bindTexture( webglType, webglTexture, webglSlot );
+
+		if ( webglTexture === undefined || webglTexture === null ) return;
+
+		const boundTexture = currentBoundTextures[ webglSlot - TEXTURE0 ];
+		boundTexture.source = texture;
+		boundTexture.version = texture.version;
+
+	}
+
+	// The texture has no WebGLTexture any longer, or is to have another.
+	function dropTexture( texture ) {
+
+		for ( const boundTexture of currentBoundTextures ) {
+
+			if ( boundTexture !== undefined && boundTexture.source === texture ) boundTexture.source = null;
 
 		}
 
@@ -1298,7 +1335,7 @@ function WebGLState( gl, extensions ) {
 		parameters = {};
 
 		currentTextureSlot = null;
-		currentBoundTextures = {};
+		currentBoundTextures.length = 0;
 
 		currentBoundFramebuffers = {};
 		uboBindings = {};
@@ -1366,6 +1403,9 @@ function WebGLState( gl, extensions ) {
 		activeTexture: activeTexture,
 		bindTexture: bindTexture,
 		unbindTexture: unbindTexture,
+		holdsTexture: holdsTexture,
+		holdTexture: holdTexture,
+		dropTexture: dropTexture,
 		compressedTexImage2D: compressedTexImage2D,
 		compressedTexImage3D: compressedTexImage3D,
 		texImage2D: texImage2D,

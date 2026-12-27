@@ -450,6 +450,7 @@ function WebGLTextures( _gl, extensions, state, properties, capabilities, utils,
 		}
 
 		properties.remove( texture );
+		state.dropTexture( texture );
 
 	}
 
@@ -540,6 +541,7 @@ function WebGLTextures( _gl, extensions, state, properties, capabilities, utils,
 			}
 
 			properties.remove( textures[ i ] );
+			state.dropTexture( textures[ i ] );
 
 		}
 
@@ -613,6 +615,8 @@ function WebGLTextures( _gl, extensions, state, properties, capabilities, utils,
 
 	function setTexture2D( texture, slot ) {
 
+		if ( state.holdsTexture( texture, _gl.TEXTURE0 + slot ) ) return;
+
 		const textureProperties = properties.get( texture );
 
 		if ( texture.isVideoTexture ) updateVideoTexture( texture );
@@ -642,11 +646,15 @@ function WebGLTextures( _gl, extensions, state, properties, capabilities, utils,
 
 		}
 
-		state.bindTexture( _gl.TEXTURE_2D, textureProperties.__webglTexture, _gl.TEXTURE0 + slot );
+		// The next frame of a video, or of what another draws, comes without a word.
+		if ( texture.isVideoTexture || texture.isExternalTexture ) state.bindTexture( _gl.TEXTURE_2D, textureProperties.__webglTexture, _gl.TEXTURE0 + slot );
+		else state.holdTexture( texture, _gl.TEXTURE_2D, textureProperties.__webglTexture, _gl.TEXTURE0 + slot );
 
 	}
 
 	function setTexture2DArray( texture, slot ) {
+
+		if ( state.holdsTexture( texture, _gl.TEXTURE0 + slot ) ) return;
 
 		const textureProperties = properties.get( texture );
 
@@ -661,11 +669,14 @@ function WebGLTextures( _gl, extensions, state, properties, capabilities, utils,
 
 		}
 
-		state.bindTexture( _gl.TEXTURE_2D_ARRAY, textureProperties.__webglTexture, _gl.TEXTURE0 + slot );
+		if ( texture.isExternalTexture ) state.bindTexture( _gl.TEXTURE_2D_ARRAY, textureProperties.__webglTexture, _gl.TEXTURE0 + slot );
+		else state.holdTexture( texture, _gl.TEXTURE_2D_ARRAY, textureProperties.__webglTexture, _gl.TEXTURE0 + slot );
 
 	}
 
 	function setTexture3D( texture, slot ) {
+
+		if ( state.holdsTexture( texture, _gl.TEXTURE0 + slot ) ) return;
 
 		const textureProperties = properties.get( texture );
 
@@ -676,11 +687,13 @@ function WebGLTextures( _gl, extensions, state, properties, capabilities, utils,
 
 		}
 
-		state.bindTexture( _gl.TEXTURE_3D, textureProperties.__webglTexture, _gl.TEXTURE0 + slot );
+		state.holdTexture( texture, _gl.TEXTURE_3D, textureProperties.__webglTexture, _gl.TEXTURE0 + slot );
 
 	}
 
 	function setTextureCube( texture, slot ) {
+
+		if ( state.holdsTexture( texture, _gl.TEXTURE0 + slot ) ) return;
 
 		const textureProperties = properties.get( texture );
 
@@ -691,7 +704,7 @@ function WebGLTextures( _gl, extensions, state, properties, capabilities, utils,
 
 		}
 
-		state.bindTexture( _gl.TEXTURE_CUBE_MAP, textureProperties.__webglTexture, _gl.TEXTURE0 + slot );
+		state.holdTexture( texture, _gl.TEXTURE_CUBE_MAP, textureProperties.__webglTexture, _gl.TEXTURE0 + slot );
 
 	}
 
