@@ -1317,7 +1317,22 @@ class WebGLRenderer {
 
 			}
 
-			if ( object.isBatchedMesh ) {
+			if ( group !== null && group.isDrawList === true ) {
+
+				// Stretches of the index, their starts in bytes (onList).
+				const { starts, counts, size } = group;
+
+				if ( size > 1 && extensions.has( 'WEBGL_multi_draw' ) ) {
+
+					renderer.renderMultiDraw( starts, counts, size );
+
+				} else {
+
+					for ( let i = 0; i < size; i ++ ) renderer.render( starts[ i ] / attribute.bytesPerElement, counts[ i ] );
+
+				}
+
+			} else if ( object.isBatchedMesh ) {
 
 				if ( ! extensions.get( 'WEBGL_multi_draw' ) ) {
 
@@ -1727,9 +1742,11 @@ class WebGLRenderer {
 
 			if ( _this.sortObjects === true ) {
 
-				currentRenderList.sort( _opaqueSort, _transparentSort );
+				currentRenderList.sort( _opaqueSort, _transparentSort, _this.onList === undefined );
 
 			}
+
+			_this.onList?.( currentRenderList.opaque, camera );
 
 			_renderBackground = xr.enabled === false || xr.isPresenting === false || xr.hasDepthSensing() === false;
 			if ( _renderBackground ) {
