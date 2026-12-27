@@ -370,15 +370,16 @@ function generateEnvMapBlendingDefine( parameters ) {
 }
 
 // The camera is one block for every program: a render call sends it once, not to each program again.
-// A vector and a flag in one row, as Metal lays a block out and std140 alike.
+// The projection is no part of it: a fragment shader that reads it declares it as a uniform of its own.
+// Every member has rows of its own, as Metal lays a block out and std140 alike. All but the flag go by
+// their own names, so that a shader can use one of them again for a parameter.
 const CAMERA_BLOCK = [
-	'layout(std140) uniform Camera {',
-	'	mat4 projectionMatrix;',
+	'layout(std140) uniform CameraBlock {',
 	'	mat4 viewMatrix;',
-	'	vec4 cameraPlace;',
+	'	vec3 cameraPosition;',
+	'	vec4 cameraKind;',
 	'};',
-	'#define cameraPosition cameraPlace.xyz',
-	'#define isOrthographic ( cameraPlace.w > 0.5 )'
+	'#define isOrthographic ( cameraKind.x > 0.5 )'
 ].join( '\n' );
 
 function WebGLProgram( renderer, cacheKey, parameters, bindingStates ) {
@@ -569,6 +570,7 @@ function WebGLProgram( renderer, cacheKey, parameters, bindingStates ) {
 
 			'uniform mat4 modelMatrix;',
 			'uniform mat4 modelViewMatrix;',
+			'uniform mat4 projectionMatrix;',
 			'uniform mat3 normalMatrix;',
 			CAMERA_BLOCK,
 

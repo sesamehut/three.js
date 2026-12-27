@@ -334,10 +334,10 @@ class WebGLRenderer {
 		// What a shader written whole names where it looks through the camera.
 		const SEES = /#include|projectionMatrix|viewMatrix|cameraPosition|isOrthographic/;
 
-		// The camera's block (CAMERA_BLOCK): its matrices, its place and whether it is orthographic.
+		// The camera's block (CAMERA_BLOCK): its view, its place and whether it is orthographic.
 		const _cameraBlock = new UniformsGroup();
-		_cameraBlock.setName( 'Camera' );
-		_cameraBlock.data = new Float32Array( 36 );
+		_cameraBlock.setName( 'CameraBlock' );
+		_cameraBlock.data = new Float32Array( 24 );
 		_cameraBlock.bindingPoint = 3;
 		_cameraBlock.version = 0;
 
@@ -2554,7 +2554,7 @@ class WebGLRenderer {
 		function updateCameraBlock( camera ) {
 
 			const { data } = _cameraBlock;
-			const { projectionMatrix, matrixWorldInverse, matrixWorld } = camera;
+			const { matrixWorldInverse, matrixWorld } = camera;
 			let changed = false;
 
 			// Compared as the block holds them, in single precision.
@@ -2566,15 +2566,9 @@ class WebGLRenderer {
 
 			}
 
-			for ( let i = 0; i < 16; i ++ ) {
-
-				put( projectionMatrix.elements[ i ], i );
-				put( matrixWorldInverse.elements[ i ], 16 + i );
-
-			}
-
-			for ( let i = 0; i < 3; i ++ ) put( matrixWorld.elements[ 12 + i ], 32 + i );
-			put( camera.isOrthographicCamera === true ? 1 : 0, 35 );
+			for ( let i = 0; i < 16; i ++ ) put( matrixWorldInverse.elements[ i ], i );
+			for ( let i = 0; i < 3; i ++ ) put( matrixWorld.elements[ 12 + i ], 16 + i );
+			put( camera.isOrthographicCamera === true ? 1 : 0, 20 );
 
 			if ( changed ) _cameraBlock.version ++;
 
@@ -2600,7 +2594,7 @@ class WebGLRenderer {
 		function findHandovers( program, uniforms, material ) {
 
 			const whole = material.isShaderMaterial === true;
-			const handovers = { modelViewMatrix: null, normalMatrix: null, modelMatrix: null, receiveShadow: null, envMap: null, toneMappingExposure: null, lightMaps: [], values: [], blocks: [], looks: false };
+			const handovers = { projectionMatrix: null, modelViewMatrix: null, normalMatrix: null, modelMatrix: null, receiveShadow: null, envMap: null, toneMappingExposure: null, lightMaps: [], values: [], blocks: [], looks: false };
 
 			for ( const uniform of program.getUniforms().seq ) {
 
@@ -2717,8 +2711,10 @@ class WebGLRenderer {
 
 			if ( refresh ) {
 
-				const { lightMaps, values } = handovers;
+				const { projectionMatrix, lightMaps, values } = handovers;
 				const lights = currentRenderState.state.lights.state;
+
+				if ( projectionMatrix !== null ) projectionMatrix.setValue( _gl, camera.projectionMatrix );
 
 				for ( let i = 0; i < lightMaps.length; i ++ ) lightMaps[ i ].setValue( _gl, lights[ lightMaps[ i ].id ], textures );
 
@@ -2973,9 +2969,9 @@ class WebGLRenderer {
 
 				// common camera uniforms
 
-				if ( material.isRawShaderMaterial === true ) {
+				p_uniforms.setValue( _gl, 'projectionMatrix', camera.projectionMatrix );
 
-					p_uniforms.setValue( _gl, 'projectionMatrix', camera.projectionMatrix );
+				if ( material.isRawShaderMaterial === true ) {
 
 					p_uniforms.setValue( _gl, 'viewMatrix', camera.matrixWorldInverse );
 
