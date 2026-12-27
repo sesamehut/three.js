@@ -403,6 +403,9 @@ function WebGLPrograms( renderer, environments, extensions, capabilities, bindin
 
 		_activeChannels.clear();
 
+		// the material's owner may write away a difference that makes none to the picture
+		renderer.onProgram?.( material, parameters );
+
 		return parameters;
 
 	}
