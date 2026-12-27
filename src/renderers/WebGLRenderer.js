@@ -1926,6 +1926,42 @@ class WebGLRenderer {
 
 		};
 
+		/**
+		 * Draws one mesh over the whole of a target without depth: what render() does for a mesh alone whose
+		 * material takes no light and lays its vertices out on the target itself, without gathering, sorting
+		 * and lighting a scene for it, or working out where the mesh stands.
+		 *
+		 * @param {Mesh} mesh - The mesh, its material a single one.
+		 * @param {Camera} camera - The camera.
+		 */
+		this.renderPass = function ( mesh, camera ) {
+
+			if ( _isContextLost === true ) return;
+
+			currentRenderState = renderStates.get( _emptyScene );
+			currentRenderState.init( camera );
+			_currentSurroundings = null;
+
+			if ( _this.autoClear === true ) {
+
+				state.buffers.color.setMask( true );
+				_this.clear( _this.autoClearColor, false, false );
+
+			}
+
+			_this.renderBufferDirect( camera, _emptyScene, objects.update( mesh ), mesh.material, mesh, null );
+
+			if ( _currentRenderTarget !== null ) textures.updateMultisampleRenderTarget( _currentRenderTarget );
+
+			bindingStates.resetDefaultState();
+			_currentMaterialId = - 1;
+			_currentCamera = null;
+			_currentSurroundings = null;
+			_surroundedScene = null;
+			currentRenderState = renderStateStack.length > 0 ? renderStateStack[ renderStateStack.length - 1 ] : null;
+
+		};
+
 		function projectObject( object, camera, groupOrder, sortObjects ) {
 
 			if ( object.visible === false ) return;
