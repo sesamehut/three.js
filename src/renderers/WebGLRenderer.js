@@ -1789,7 +1789,7 @@ class WebGLRenderer {
 
 			}
 
-			_this.onList?.( currentRenderList.opaque, camera );
+			_this.onList?.( currentRenderList.opaque, currentRenderList.transparent, camera );
 
 			// what onList joined is brought to the card as the one it is drawn as
 			updateObjects( currentRenderList.opaque );
